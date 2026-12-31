@@ -1,0 +1,79 @@
+package online.dtrade.tilesbot
+
+import android.graphics.Bitmap
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import online.dtrade.tilesbot.core.BotStop
+import online.dtrade.tilesbot.core.Phone
+import online.dtrade.tilesbot.core.Screen
+import online.dtrade.tilesbot.core.Word
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+private class Shot(val bitmap: Bitmap, override val words: List<Word>) : Screen {
+    override val width = bitmap.width
+    override val height = bitmap.height
+    override fun rgb(x: Int, y: Int): Int = bitmap.getPixel(x, y) and 0xFFFFFF
+}
+
+class AndroidPhone(private val stop: () -> Boolean) : Phone, AutoCloseable {
+    companion object { const val GAME = "com.funplus.ts.global" }
+
+    private val ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private var last: Shot? = null
+
+    private fun service() = TouchService.instance ?: throw BotStop("Screen control was turned off")
+
+    override fun look(): Screen {
+        val bmp = service().screenshot()
+        val text = Tasks.await(ocr.process(InputImage.fromBitmap(bmp, 0)), 20, TimeUnit.SECONDS)
+        val words = text.textBlocks.flatMap { it.lines }.mapNotNull { l ->
+            l.boundingBox?.let { Word(l.text, it.left, it.top, it.right, it.bottom) }
+        }
+        last?.bitmap?.recycle()
+        return Shot(bmp, words).also { last = it }
+    }
+
+    override fun tap(x: Int, y: Int) {
+        // Never touch anything outside the game (Play Store payment sheet, browser, other apps)
+        if (gameInFront()) service().tap(x, y)
+    }
+
+    override fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long) {
+        if (gameInFront()) service().swipe(x1, y1, x2, y2, ms)
+    }
+
+    override fun back() = service().back()
+
+    override fun sleep(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (!stop()) {
+            val left = end - System.currentTimeMillis()
+            if (left <= 0) return
+            Thread.sleep(minOf(left, 200))
+        }
+    }
+
+    override fun launchGame() {
+        if (!service().launch(GAME)) throw BotStop("Tiles Survive is not installed")
+    }
+
+    override fun gameInFront() = service().frontApp() == GAME
+    override fun log(msg: String) = BotLog.add(msg)
+    override fun stopRequested() = stop()
+
+    override fun saveShot(tag: String) {
+        val s = last ?: return
+        val dir = File(service().getExternalFilesDir(null), "problems").apply { mkdirs() }
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(19)?.forEach { it.delete() }
+        val name = "${System.currentTimeMillis()}-${tag.replace(' ', '_')}"
+        File(dir, "$name.jpg").outputStream().use { s.bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        // what the text reader saw, to fix wrong readings
+        File(dir, "$name.txt").writeText(s.words.joinToString("\n") { "${it.cx},${it.cy} ${it.text}" })
+        log("What I saw: " + s.words.take(12).joinToString(" | ") { it.text })
+    }
+
+    override fun close() { ocr.close(); last?.bitmap?.recycle(); last = null }
+}

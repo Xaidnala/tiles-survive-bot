@@ -1,0 +1,26 @@
+# Tiles Bot
+
+Android app that runs a Tiles Survive! routine by itself: mail, daily and growth tasks, alliance crates,
+alliance donations and gathering. It reads the screen on the phone (ML Kit text recognition, offline).
+
+## Install
+
+1. Open **Releases** and install the newest APK (Android 11 or newer).
+2. Open Tiles Bot, tap **Turn on screen control** and switch on "Tiles Bot control".
+   If Android says "restricted setting": App info > three dots > Allow restricted settings.
+3. Pick the tasks and tap **Start**. Stop from the app or the notification.
+
+## Spending rules
+
+- Action buttons are pressed only when they are green and show no price. Gem buttons are yellow, so they are never pressed.
+- Nothing is touched while another app, such as the Play Store payment sheet, is in front.
+- Donations do use normal resources (metal, food and so on).
+
+## Limits
+
+- Made for a 720x1280 (16:9) screen. Other shapes stop with a message.
+- The game in English. A game update can move buttons.
+- The phone needs no PIN or pattern lock for scheduled runs.
+- Automation is likely against the game's rules and can get an account banned.
+
+Game logic is in `core/Bot.kt`, screen reading in `core/Vision.kt`.
