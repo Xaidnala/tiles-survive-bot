@@ -60,7 +60,7 @@ class AndroidPhone(private val stop: () -> Boolean) : Phone, AutoCloseable {
     private var taps = 0
     private fun record(x: Int, y: Int) {
         val s = last ?: return
-        if (++taps > 250) return
+        if (++taps > 400) return
         val c = s.bitmap.copy(Bitmap.Config.ARGB_8888, true)
         val pen = Paint().apply { color = Color.RED; style = Paint.Style.STROKE; strokeWidth = 6f }
         Canvas(c).drawCircle(x.toFloat(), y.toFloat(), 28f, pen)

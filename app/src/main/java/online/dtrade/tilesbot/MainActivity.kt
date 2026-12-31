@@ -23,6 +23,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
+import online.dtrade.tilesbot.core.Bot
 
 @SuppressLint("SetTextI18n", "UseSwitchCompatOrMaterialCode", "BatteryLife")
 class MainActivity : Activity() {
@@ -76,11 +77,15 @@ class MainActivity : Activity() {
         note = text("Version ${Updater.current(this)}", 14f); box.addView(note)
 
         box.addView(text("Tasks", 18f))
-        toggle(box, "mail", "Collect mail")
-        toggle(box, "quests", "Claim daily and growth tasks")
-        toggle(box, "crates", "Claim alliance crates and gifts")
-        toggle(box, "donate", "Donate resources to alliance tech")
-        toggle(box, "gather", "Send marches to gather")
+        val labels = mapOf(
+            "vip" to "VIP chests", "recruit" to "Free hero recruitment", "shop" to "Free shop and pass rewards",
+            "mail" to "Collect mail", "rally" to "Daily Roaming Infected rally (20 stamina)",
+            "explore" to "Exploration chest", "arena" to "Arena, 5 free fights",
+            "honor" to "Honor Expedition quick challenge", "intel" to "Intel Post (uses stamina)",
+            "crates" to "Alliance crates and gifts", "donate" to "Donate resources to alliance tech",
+            "gather" to "Send marches to gather", "quests" to "Claim daily and growth tasks"
+        )
+        for ((name, title) in Bot.TASKS) toggle(box, name, labels[name] ?: title)
 
         choice(box, "Gather", listOf("Lowest resource", "Food", "Wood", "Metal", "Gas"),
             listOf("AUTO", "FOOD", "WOOD", "METAL", "GAS").indexOf(prefs.getString("resource", "AUTO"))) {

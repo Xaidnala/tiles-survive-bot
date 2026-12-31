@@ -33,9 +33,7 @@ class BotService : Service() {
 
         fun settings(c: Context) = prefs(c).run {
             Settings(
-                mail = getBoolean("mail", true), quests = getBoolean("quests", true),
-                crates = getBoolean("crates", true), donate = getBoolean("donate", true),
-                gather = getBoolean("gather", true),
+                on = Bot.TASKS.map { it.first }.filter { getBoolean(it, true) }.toSet(),
                 resource = getString("resource", "AUTO")!!, maxMarches = getInt("marches", 5)
             )
         }

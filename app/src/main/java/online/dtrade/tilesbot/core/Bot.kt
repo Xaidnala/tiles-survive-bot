@@ -22,11 +22,8 @@ interface Phone {
 }
 
 data class Settings(
-    val mail: Boolean = true,
-    val quests: Boolean = true,
-    val crates: Boolean = true,
-    val donate: Boolean = true,
-    val gather: Boolean = true,
+    /** Names of the tasks that are switched on, see Bot.TASKS */
+    val on: Set<String> = Bot.TASKS.map { it.first }.toSet(),
     /** AUTO, FOOD, WOOD, METAL or GAS */
     val resource: String = "AUTO",
     val maxMarches: Int = 5,
@@ -41,6 +38,13 @@ class TaskFail(msg: String) : Exception(msg)
 class Bot(private val p: Phone, private val cfg: Settings) {
 
     companion object {
+        /** Name to title, in running order. */
+        val TASKS = listOf(
+            "vip" to "VIP chests", "recruit" to "Free recruitment", "shop" to "Free shop rewards",
+            "mail" to "Mail", "rally" to "Daily rally", "explore" to "Exploration chest", "arena" to "Arena",
+            "honor" to "Honor Expedition", "intel" to "Intel Post", "crates" to "Alliance crates",
+            "donate" to "Alliance donations", "gather" to "Gathering", "quests" to "Quests"
+        )
         /** Stock levels that count as "full" when choosing what to gather. */
         val TARGET = mapOf("WOOD" to 200e6, "FOOD" to 200e6, "METAL" to 50e6, "GAS" to 20e6)
     }
@@ -48,12 +52,25 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     fun run() {
         p.log("Run started")
         start()
-        if (cfg.mail) task("Mail") { mail() }
-        if (cfg.quests) task("Quests") { quests() }
-        if (cfg.crates) task("Alliance crates") { crates() }
-        if (cfg.donate) task("Alliance donations") { donate() }
-        if (cfg.gather) task("Gathering") { gather() }
-        if (cfg.quests && cfg.donate) task("Quests again") { quests() }
+        // The rally goes early so its march is home again before gathering starts; quests go last
+        // because the other tasks finish them.
+        for ((name, title) in TASKS) if (name in cfg.on) task(title) {
+            when (name) {
+                "vip" -> vip()
+                "recruit" -> recruit()
+                "shop" -> freeShop()
+                "mail" -> mail()
+                "rally" -> rally()
+                "explore" -> explore()
+                "arena" -> arena()
+                "honor" -> honor()
+                "intel" -> intel()
+                "crates" -> crates()
+                "donate" -> donate()
+                "gather" -> gather()
+                "quests" -> quests()
+            }
+        }
         p.log("Run finished")
     }
 
@@ -125,7 +142,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         val t = find(s, "Tap to close", minY = low) ?: find(s, "Tap to continue", minY = low)
             ?: find(s, "Tap anywhere to", minY = low)
         if (t != null) { tap(t); return true }
-        p.icon("back").find(s, 0, s.height * 85 / 100, s.width / 2, s.height)
+        p.icon("back").find(s, 0, s.height * 78 / 100, s.width / 2, s.height)
             ?.let { tap(it.first, it.second); return true }
         p.icon("close").find(s, s.width / 2, 0, s.width, s.height * 65 / 100)
             ?.let { tap(it.first, it.second); return true }
@@ -273,6 +290,217 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         home(8)
     }
 
+    // ---------- free rewards ----------
+
+    fun vip() {
+        val h = look()
+        tap(find(h, "VIP", maxY = 170) ?: throw TaskFail("no VIP button"))
+        val s = expect("VIP Benefits")
+        greenButton(s, "Claim", exact = true)?.let { tap(it); p.log("Claimed the VIP chest"); closeReward() }
+        // The points chest has no text, so it is only opened while it shows its red dot.
+        val t = look()
+        val title = find(t, "VIP Benefits") ?: return
+        val x = t.width / 2 + 266; val y = title.cy - 88
+        if (Vision.redDot(t, x + 10, y - 50, x + 55, y - 10)) { tap(x, y); p.log("Claimed VIP points"); closeReward() }
+    }
+
+    fun recruit() {
+        val h = look()
+        tapIcon("recruit", h.width / 2..h.width, h.height / 2..h.height - 90)
+        expect("Hero Recruitment")
+        for (tab in listOf("Advanced", "Standard")) {
+            val s = look()
+            val t = s.words.firstOrNull { almost(it.key, canon(tab)) && it.cy > s.height * 85 / 100 } ?: continue
+            tap(t, 2200)
+            // Paid draws are yellow. A free one is green and says so.
+            val free = greenButton(look(), "Free") ?: continue
+            tap(free, 8000)
+            p.log("$tab: free recruitment")
+            // Never press Skip here: "Recruit again" appears at the same place.
+            for (i in 1..12) {
+                val r = look()
+                if (has(r, "Recruitment Result")) break
+                find(r, "Tap to", minY = r.height * 70 / 100)?.let { tap(it) }
+                p.sleep(2500)
+            }
+            val r = look()
+            if (!has(r, "Recruitment Result")) throw TaskFail("the result did not appear")
+            closeSomething(r)
+        }
+    }
+
+    fun freeShop() {
+        val h = look()
+        val gems = h.words.filter { it.cx > h.width - 160 && it.cy in 60..190 && Regex("[0-9][KMB]?$").containsMatchIn(it.text.trim()) }
+            .maxByOrNull { it.cy } ?: throw TaskFail("could not see the gem chest")
+        tap(gems, 2500)
+        expect("In-App Purchase")
+        for (tab in 1..6) {
+            for (i in 1..3) {
+                val c = greenButton(look(), "Collect") ?: break
+                tap(c, 2500); p.log("Collected a pass reward"); closeReward()
+            }
+            val s = look()
+            // the tab right of the open one; its label is the highest text there
+            val next = s.words.filter { it.cx - s.width / 2 in 90..250 && it.cy < s.height / 4 }.minByOrNull { it.cy }
+            val tabY = next?.cy ?: 80
+            s.words.firstOrNull { it.key == "FREE" && it.cy - tabY in 120..400 && Vision.noPrice(s, it) }
+                ?.let { tap(it.cx, it.cy - 33, 2000); p.log("Opened a free chest"); closeReward() }
+            tap(s.width / 2 + 165, tabY, 1800)
+            if (!has(look(), "In-App Purchase")) break
+        }
+    }
+
+    // ---------- fights ----------
+
+    private fun openExploration(): Screen {
+        val nav = menu(look())["Exploration"] ?: throw TaskFail("no Exploration button")
+        tap(nav.cx, nav.cy - 24, 3000)
+        return expect("Honor")
+    }
+
+    private fun mode(s: Screen, label: String): Word? =
+        s.words.filter { it.key == canon(label) && it.cy > s.height * 90 / 100 }.minByOrNull { it.cx }
+
+    fun explore() {
+        val s = openExploration()
+        val c = greenButton(s, "Claim", exact = true) ?: return
+        tap(c)
+        greenButton(look(), "Receive")?.let { tap(it); p.log("Collected the exploration chest"); closeReward() }
+    }
+
+    /** Waits for a fight to end. Returns true for a victory, null when it took too long. */
+    private fun fight(): Boolean? {
+        for (i in 1..70) {
+            val s = look()
+            val t = find(s, "Tap anywhere to continue", minY = s.height * 70 / 100)
+                ?: find(s, "Tap to continue", minY = s.height * 70 / 100)
+            if (t != null) {
+                val won = has(s, "Victory")
+                tap(t, 3500)
+                return won
+            }
+            p.sleep(3000)
+        }
+        return null
+    }
+
+    fun arena() {
+        val s = openExploration()
+        tap(mode(s, "Arena") ?: throw TaskFail("no Arena button"), 3500)
+        var fights = 0
+        while (fights < 5) {
+            var list = look()
+            if (!has(list, "Challenge List")) {
+                val b = greenButton(list, "Challenge", exact = true) ?: break
+                tap(b, 2500)
+                list = expect("Challenge List")
+            }
+            // Only free attempts: more attempts would cost tickets or gems.
+            val left = list.words.filter { it.cy < list.height * 45 / 100 }
+                .firstNotNullOfOrNull { Regex("(\\d)\\s*/\\s*5").find(it.text) }?.groupValues?.get(1)?.toInt()
+                ?: throw TaskFail("could not read the arena attempts")
+            if (left == 0) break
+            val buttons = list.words.filter { it.key == canon("Challenge") && it.cx > list.width / 2 }
+            val rows = buttons.mapNotNull { b ->
+                list.words.filter { abs(it.cy - 25 - b.cy) < 22 && it.cx < b.l - 40 }
+                    .mapNotNull { w -> Regex("[0-9.,]+\\s*[KMB]").find(w.text)?.let { Vision.amount(it.value.replace(" ", "")) } }
+                    .firstOrNull()?.let { b to it }
+            }
+            val pick = rows.minByOrNull { it.second } ?: throw TaskFail("could not read the opponents")
+            tap(pick.first, 5000)
+            val start = greenButton(look(), "Start", exact = true) ?: throw TaskFail("the fight did not open")
+            tap(start, 12000)
+            val won = fight() ?: throw TaskFail("the fight did not end")
+            fights++
+            p.log("Arena fight $fights: ${if (won) "won" else "lost"}")
+        }
+        p.log("Arena fights: $fights")
+    }
+
+    fun honor() {
+        val s = openExploration()
+        val b = s.words.filter { it.key == "EXPEDITION" && it.cy > s.height * 90 / 100 }.minByOrNull { it.cy }
+            ?: throw TaskFail("no Honor Expedition button")
+        tap(b, 4000)
+        for (city in 1..4) {
+            if (!has(look(), "Reset in")) throw TaskFail("could not see the expedition")
+            val select = greenButton(look(), "Select", exact = true)
+            if (select != null) {
+                tap(select, 2800)
+                val quick = greenButton(look(), "Quick", minY = look().height * 3 / 4)
+                if (quick != null) {
+                    tap(quick, 2800)
+                    // the first tap sometimes only closes a hint
+                    greenButton(look(), "Quick Challenge")?.let { tap(it, 2800) }
+                    greenButton(look(), "Start", exact = true)?.let { tap(it, 4000) }
+                    for (i in 1..30) {
+                        val r = look()
+                        val ok = greenButton(r, "Confirm")
+                        if (ok != null) { tap(ok, 2500); p.log("Expedition stages cleared"); break }
+                        val skip = r.words.firstOrNull { it.key == canon("Skip") && it.cy > r.height * 85 / 100 }
+                        if (skip != null) tap(skip, 2500) else p.sleep(2500)
+                    }
+                }
+                // back from the stage map to the city page
+                if (!has(look(), "Reset in")) { closeSomething(look()); p.sleep(1500) }
+                if (isHome(look())) return
+            }
+            val c = look()
+            tap(c.width / 2 + 240, find(c, "Rules")?.let { it.cy - 145 } ?: 110, 2000) // next city
+        }
+    }
+
+    fun intel() {
+        wild()
+        val h = look()
+        tapIcon("intel", 0..h.width / 3, h.height / 2..h.height - 90)
+        expect("Intel Post")
+        for (round in 1..8) {
+            greenButton(look(), "Claim All")?.let { tap(it, 3500); closeReward() }
+            val s = look()
+            val quick = greenButton(s, "Quick Complete") ?: break
+            val cost = s.words.firstOrNull { abs(it.cx - quick.cx) < 60 && quick.cy - it.cy in 15..60 }
+                ?.text?.filter(Char::isDigit)?.toIntOrNull()
+            val stamina = s.words.filter { it.cy < 70 && it.cx > s.width / 2 + 180 }
+                .firstNotNullOfOrNull { it.text.trim().toIntOrNull() }
+            // Without enough stamina the game offers to buy some, so do not even open that.
+            if (cost == null || stamina == null || cost > stamina) {
+                p.log("Intel stopped: needs ${cost ?: "?"} stamina, has ${stamina ?: "?"}")
+                break
+            }
+            tap(quick, 3500)
+            p.log("Intel tasks completed for $cost stamina")
+            closeReward()
+        }
+        greenButton(look(), "Claim All")?.let { tap(it, 3000); closeReward() }
+    }
+
+    fun rally() {
+        wild()
+        marches(look())?.let { if (it.first >= it.second) throw TaskFail("all marches are busy") }
+        val base = openSearch() ?: throw TaskFail("the search panel did not open")
+        val target = look().words.firstOrNull {
+            it.key.contains(canon("Roaming Infected")) && base.cy - it.cy in 200..310
+        } ?: throw TaskFail("no Roaming Infected in the list")
+        tap(target.cx, target.cy - 45, 1200)
+        val search = greenButton(look(), "Search", minY = look().height / 2) ?: throw TaskFail("no Search button")
+        tap(search, 5000)
+        val s = look()
+        val info = find(s, "First Kill Reward")
+        if (info == null || !Regex("[0Oo]\\s*/\\s*[1Il]").containsMatchIn(info.text)) {
+            p.log("Today's first kill reward is already taken or not shown")
+            return
+        }
+        tap(greenButton(s, "Rally", exact = true) ?: throw TaskFail("no Rally button"), 4500)
+        var r = look()
+        if (!has(r, "Rally Duration")) { p.sleep(2500); r = look() }
+        val launch = greenButton(r, "Launch", exact = true) ?: throw TaskFail("the rally window did not open")
+        if (!has(r, "troops are stronger")) { p.log("The enemy is stronger - no rally started"); return }
+        tap(launch, 3500)
+        p.log("Rally started")
+    }
+
     // ---------- gathering ----------
 
     fun chooseResource(): String {
@@ -325,20 +553,24 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         p.log("Sent $sent march(es) to $res")
     }
 
-    private fun sendOne(res: String, lowerLevel: Boolean): Boolean {
-        fun button(s: Screen) = greenButton(s, "Search", minY = s.height / 2)
-        var open: Word? = null
+    /** Opens the search panel of the wilderness and returns its Search button. */
+    private fun openSearch(): Word? {
         for (i in 1..3) {
             val h = look()
             val at = p.icon("search").find(h, 0, h.height / 2, h.width / 3, h.height - 90)
             if (at != null) tap(at.first, at.second)
-            open = button(look())
-            if (open != null) break
+            val s = look()
+            greenButton(s, "Search", minY = s.height / 2)?.let { return it }
             // the tap landed on the map while icons were moving
             home(4)
         }
+        return null
+    }
+
+    private fun sendOne(res: String, lowerLevel: Boolean): Boolean {
+        fun button(s: Screen) = greenButton(s, "Search", minY = s.height / 2)
         // everything in this panel is placed from its Search button
-        val base = open ?: return false
+        val base = openSearch() ?: return false
 
         var label: Word? = null
         for (i in 1..3) {

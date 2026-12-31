@@ -76,17 +76,31 @@ object Vision {
     fun greenButton(s: Screen, label: String, exact: Boolean = false, minY: Int = 0): Word? {
         val k = canon(label)
         return s.words.firstOrNull { w ->
-            w.cy >= minY && (if (exact) w.key == k else w.key.contains(k)) && isGreenAround(s, w) &&
-                s.words.none { money.containsMatchIn(it.text) && abs(it.cx - w.cx) < 180 && abs(it.cy - w.cy) < 60 }
+            w.cy >= minY && (if (exact) w.key == k else w.key.contains(k)) && isGreenAround(s, w) && noPrice(s, w)
         }
+    }
+
+    /** No amount of real money close to this text. */
+    fun noPrice(s: Screen, w: Word) =
+        s.words.none { money.containsMatchIn(it.text) && abs(it.cx - w.cx) < 180 && abs(it.cy - w.cy) < 60 }
+
+    /** The game's red "something to collect" dot inside the area. */
+    fun redDot(s: Screen, x0: Int, y0: Int, x1: Int, y1: Int): Boolean {
+        var n = 0
+        for (x in x0..x1 step 3) for (y in y0..y1 step 3) {
+            val c = ch(s, x, y) ?: continue
+            if (c[0] > 205 && c[1] < 90 && c[2] < 70) n++
+        }
+        return n >= 14
     }
 
     private fun isGreenAround(s: Screen, w: Word): Boolean {
         val points = listOf(
-            w.l - 14 to w.cy, w.r + 14 to w.cy, w.l - 20 to w.cy, w.r + 20 to w.cy,
-            w.cx to w.b + 8, w.l to w.b + 8
+            w.l - 8 to w.cy, w.r + 8 to w.cy, w.l - 14 to w.cy, w.r + 14 to w.cy,
+            w.l - 20 to w.cy, w.r + 20 to w.cy, w.cx to w.b + 8, w.l to w.b + 8, w.r to w.b + 8,
+            w.l to w.t - 8, w.r to w.t - 8
         )
-        return points.count { isGreen(s, it.first, it.second) } >= 3
+        return points.count { isGreen(s, it.first, it.second) } >= 4
     }
 
     /** Centre of the skill tile that has the green "recommended" thumbs-up badge. */

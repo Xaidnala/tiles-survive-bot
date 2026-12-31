@@ -1,7 +1,8 @@
 # Tiles Bot
 
-Android app that runs a Tiles Survive! routine by itself: mail, daily and growth tasks, alliance crates,
-alliance donations and gathering. It reads the screen on the phone (ML Kit text recognition, offline).
+Android app that runs a Tiles Survive! routine by itself: VIP chests, free recruitment, free shop rewards, mail,
+one daily rally, exploration chest, arena, Honor Expedition, Intel Post, alliance crates and donations, gathering,
+daily and growth tasks. Each can be switched off. It reads the screen on the phone (ML Kit text recognition, offline).
 
 ## Install
 
