@@ -3,6 +3,7 @@ package online.dtrade.tilesbot.core
 import online.dtrade.tilesbot.core.Vision.find
 import online.dtrade.tilesbot.core.Vision.greenButton
 import online.dtrade.tilesbot.core.Vision.has
+import kotlin.math.abs
 
 interface Phone {
     fun look(): Screen
@@ -16,6 +17,8 @@ interface Phone {
     /** Keep a picture of the current screen so a problem can be looked at later. */
     fun saveShot(tag: String)
     fun stopRequested(): Boolean
+    /** mail, quests, search, back, close */
+    fun icon(name: String): Icon
 }
 
 data class Settings(
@@ -40,7 +43,6 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     companion object {
         /** Stock levels that count as "full" when choosing what to gather. */
         val TARGET = mapOf("WOOD" to 200e6, "FOOD" to 200e6, "METAL" to 50e6, "GAS" to 20e6)
-        private val CLOSE_X = listOf(650 to 88, 643 to 120, 661 to 62, 638 to 402, 670 to 693)
     }
 
     fun run() {
@@ -81,11 +83,20 @@ class Bot(private val p: Phone, private val cfg: Settings) {
 
     private fun tap(w: Word, wait: Long = 1800) = tap(w.cx, w.cy, wait)
 
-    fun isHome(s: Screen) =
-        listOf("Heroes", "Store", "Backpack").count { has(s, it, minY = 1225) } >= 2
+    /** The bottom 12% of the screen, where the main menu is on every screen size. */
+    private fun menuY(s: Screen) = s.height * 88 / 100
 
-    private fun inTown(s: Screen) = has(s, "Wilderness", minY = 1225)
-    private fun inWild(s: Screen) = has(s, "Settlement", minY = 1225)
+    fun isHome(s: Screen) =
+        listOf("Heroes", "Store", "Backpack").count { has(s, it, minY = menuY(s)) } >= 2
+
+    private fun townButton(s: Screen) = find(s, "Settlement", minY = menuY(s))
+    private fun wildButton(s: Screen) = find(s, "Wilderness", minY = menuY(s))
+
+    private fun tapIcon(name: String, x: IntRange, y: IntRange) {
+        val at = p.icon(name).find(look(), x.first, y.first, x.last, y.last)
+            ?: throw TaskFail("could not see the $name icon")
+        tap(at.first, at.second)
+    }
 
     /** Handles the screens we recognise. Returns true if it did something. */
     private fun closeSomething(s: Screen): Boolean {
@@ -94,11 +105,14 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         if (has(s, "Welcome back")) greenButton(s, "Confirm")?.let { tap(it, 2500); return true }
         if (has(s, "Update")) find(s, "Later")?.let { tap(it); return true }
         if (has(s, "Quit") || has(s, "Exit game")) find(s, "Cancel")?.let { tap(it); return true }
-        val t = find(s, "Tap to close", minY = 1000) ?: find(s, "Tap to continue", minY = 1000)
-            ?: find(s, "Tap anywhere to", minY = 1000)
+        val low = s.height * 70 / 100
+        val t = find(s, "Tap to close", minY = low) ?: find(s, "Tap to continue", minY = low)
+            ?: find(s, "Tap anywhere to", minY = low)
         if (t != null) { tap(t); return true }
-        if (Vision.isCream(s, 40, 1207) && Vision.isCream(s, 60, 1207)) { tap(50, 1205); return true }
-        CLOSE_X.firstOrNull { Vision.isCloseX(s, it.first, it.second) }?.let { tap(it.first, it.second); return true }
+        p.icon("back").find(s, 0, s.height * 85 / 100, s.width / 2, s.height)
+            ?.let { tap(it.first, it.second); return true }
+        p.icon("close").find(s, s.width / 2, 0, s.width, s.height * 65 / 100)
+            ?.let { tap(it.first, it.second); return true }
         return false
     }
 
@@ -109,8 +123,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         repeat(45) {
             if (!p.gameInFront()) { p.launchGame(); p.sleep(6000) }
             val s = look()
-            if (s.height !in 1270..1290)
-                throw BotStop("This screen shape (720x${s.height}) is not supported yet; the bot is made for 720x1280")
+            if (s.width > s.height) throw BotStop("Turn the phone upright (portrait) and start again")
             if (isHome(s)) {
                 // sale pop-ups appear a moment after the main screen
                 p.sleep(3000)
@@ -134,27 +147,25 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     private fun closeReward() {
         repeat(4) {
             val s = look()
-            if (!has(s, "Congrats") && !has(s, "Tap to continue", minY = 1000)) return
-            tap(360, 1190, 1300)
+            val t = find(s, "Tap to continue", minY = s.height / 2)
+            if (t != null) tap(t, 1300)
+            else if (has(s, "Congrats")) tap(s.width / 2, s.height - 90, 1300)
+            else return
         }
     }
 
-    private fun town() {
-        repeat(3) {
-            val s = look()
-            if (inTown(s)) return
-            if (inWild(s)) tap(650, 1235, 5500) else home(8)
-        }
-        throw TaskFail("could not open the settlement")
-    }
+    private fun town() = go("settlement", { wildButton(it) }, { townButton(it) })
+    private fun wild() = go("wilderness", { townButton(it) }, { wildButton(it) })
 
-    private fun wild() {
+    /** The big button bottom right always names the other place. */
+    private fun go(name: String, there: (Screen) -> Word?, button: (Screen) -> Word?) {
         repeat(3) {
             val s = look()
-            if (inWild(s)) return
-            if (inTown(s)) tap(650, 1235, 6500) else home(8)
+            if (there(s) != null) return
+            val b = button(s)
+            if (b != null) tap(b.cx, b.cy - 24, 6000) else home(8)
         }
-        throw TaskFail("could not open the wilderness")
+        throw TaskFail("could not open the $name")
     }
 
     private fun expect(title: String): Screen {
@@ -169,21 +180,26 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     // ---------- tasks ----------
 
     fun mail() {
-        tap(668, 1050)
+        val h = look()
+        tapIcon("mail", h.width / 2..h.width, h.height / 2..h.height - 90)
         expect("Read & Claim")
-        for (x in listOf(493, 358, 224)) { // Reports, System, Alliance
-            tap(x, 122, 1300)
+        for ((tab, dx) in listOf("Reports" to 133, "System" to -2, "Alliance" to -136)) {
+            val s = look()
+            val top = find(s, "Mail", maxY = 260)?.cy ?: 30
+            // the news ticker can cover a tab's name; then use its place under the title
+            val w = s.words.firstOrNull { it.key == canon(tab) && it.cy in top + 40..top + 150 }
+            tap(w?.cx ?: (s.width / 2 + dx), w?.cy ?: (top + 92), 1300)
             greenButton(look(), "Read & Claim")?.let { tap(it, 2500); closeReward() }
         }
         home(6)
     }
 
     fun quests() {
-        tap(40, 1052)
-        expect("Daily")
+        val h = look()
+        tapIcon("quests", 0..h.width / 3, h.height / 2..h.height - 90)
+        val s = expect("Daily")
         claimAll()
-        tap(265, 1160, 1500) // Growth tasks tab
-        claimAll()
+        (find(look(), "Growth") ?: find(s, "Growth"))?.let { tap(it, 1500); claimAll() }
         home(6)
     }
 
@@ -194,9 +210,11 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     }
 
     private fun openAlliance(tile: String, title: String) {
-        tap(283, 1235, 2500)
+        val h = look()
+        val nav = find(h, "Alliance", minY = menuY(h)) ?: throw TaskFail("no Alliance button")
+        tap(nav.cx, nav.cy - 24, 2500)
         val s = expect("Rankings")
-        val w = find(s, tile, minY = 560, maxY = 1100) ?: throw TaskFail("no $tile button")
+        val w = find(s, tile, minY = 300) ?: throw TaskFail("no $tile button")
         tap(w, 2200)
         expect(title)
     }
@@ -204,8 +222,8 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     fun crates() {
         openAlliance("Crates", "Alliance Crate")
         claimAll()
-        tap(535, 575, 1500)
-        claimAll()
+        val gift = look().words.filter { it.key.contains(canon("Alliance Gift")) }.minByOrNull { it.cy }
+        if (gift != null) { tap(gift, 1500); claimAll() }
         for (i in 1..30) { // some game versions have no Claim All here
             val b = greenButton(look(), "Claim", exact = true) ?: break
             tap(b, 1000)
@@ -216,7 +234,10 @@ class Bot(private val p: Phone, private val cfg: Settings) {
 
     fun donate() {
         openAlliance("Tech", "Alliance Tech")
-        tap(586, 128, 1800)
+        val t = look()
+        val title = find(t, "Alliance Tech", maxY = 260)?.cy ?: 26
+        val tab = find(t, "Alliance Skills", maxY = title + 160)
+        tap(tab?.cx ?: (t.width / 2 + 226), tab?.cy ?: (title + 100), 1800)
         val at = Vision.recommendedSkill(look()) ?: throw TaskFail("no recommended skill found")
         tap(at.first, at.second, 1800)
         expect("Donation Chances")
@@ -235,13 +256,17 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     fun chooseResource(): String {
         if (cfg.resource != "AUTO") return cfg.resource
         town()
-        tap(650, 20)
+        val h = look()
+        val bar = h.words.filter { it.cy < 130 && it.cx > h.width - 160 && it.text.any(Char::isDigit) }
+            .minByOrNull { it.cy } ?: throw TaskFail("could not see the resource bar")
+        tap(bar)
         val s = expect("Resource Overview")
+        val head = find(s, "Stock") ?: throw TaskFail("could not read the resource list")
         val rows = listOf("COAL", "WOOD", "FOOD", "METAL", "GAS")
         val stock = HashMap<String, Double>()
         for (w in s.words) {
-            if (w.cx !in 170..310 || w.cy < 460) continue
-            val i = Math.round((w.cy - 507) / 112f)
+            if (abs(w.cx - head.cx) > 80 || w.cy < head.cy + 40) continue
+            val i = Math.round((w.cy - head.cy - 87) / 112f)
             val a = Vision.amount(w.text)
             if (a != null && i in rows.indices) stock[rows[i]] = a
         }
@@ -253,10 +278,12 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     }
 
     /** Marches in use, or null when the counter is not shown. */
-    fun marches(s: Screen): Pair<Int, Int>? = s.words
-        .filter { it.l < 240 && it.cy in 195..260 }
-        .firstNotNullOfOrNull { Regex("(\\d)\\s*/\\s*(\\d)").find(it.text) }
-        ?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+    fun marches(s: Screen): Pair<Int, Int>? {
+        val title = s.words.firstOrNull { it.key.startsWith("MARCHES") && it.l < 140 } ?: return null
+        return s.words.filter { abs(it.cy - title.cy) < 22 && it.l < 280 }
+            .firstNotNullOfOrNull { Regex("(\\d)\\s*/\\s*(\\d)").find(it.text) }
+            ?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+    }
 
     fun gather() {
         val res = chooseResource()
@@ -277,29 +304,36 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     }
 
     private fun sendOne(res: String, lowerLevel: Boolean): Boolean {
-        var open = false
+        fun button(s: Screen) = greenButton(s, "Search", minY = s.height / 2)
+        var open: Word? = null
         for (i in 1..3) {
-            tap(45, 958, 1800)
-            val s = look()
-            if (greenButton(s, "Search", minY = 1100) != null) { open = true; break }
+            val h = look()
+            val at = p.icon("search").find(h, 0, h.height / 2, h.width / 3, h.height - 90)
+            if (at != null) tap(at.first, at.second)
+            open = button(look())
+            if (open != null) break
             // the tap landed on the map while icons were moving
             home(4)
         }
-        if (!open) return false
+        // everything in this panel is placed from its Search button
+        val base = open ?: return false
 
         var label: Word? = null
         for (i in 1..3) {
-            label = look().words.firstOrNull { it.cy in 930..980 && it.key == canon(res) && it.cx in 40..690 }
+            val s = look()
+            label = s.words.firstOrNull {
+                it.key == canon(res) && base.cy - it.cy in 200..310 && it.cx in 40..s.width - 30
+            }
             if (label != null) break
-            p.swipe(600, 920, 250, 920, 500); p.sleep(1000)
+            p.swipe(s.width - 120, base.cy - 290, s.width - 470, base.cy - 290, 500); p.sleep(1000)
         }
         val l = label ?: return false
-        tap(l.cx, 905, 1200)
+        tap(l.cx, l.cy - 45, 1200)
         val s = look()
         // Infected tabs do not show this line, so the bot can never start a fight by mistake here.
         if (!has(s, "resource tiles")) return false
-        if (lowerLevel) tap(60, 1052, 800)
-        val search = greenButton(s, "Search", minY = 1100) ?: return false
+        if (lowerLevel) tap(base.cx - 299, base.cy - 158, 800)
+        val search = button(look()) ?: return false
         tap(search, 7000)
 
         var g: Word? = null

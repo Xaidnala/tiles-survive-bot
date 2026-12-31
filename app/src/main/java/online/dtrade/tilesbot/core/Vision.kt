@@ -39,16 +39,6 @@ object Vision {
         return abs(c[0] - 123) < 32 && abs(c[1] - 214) < 32 && abs(c[2] - 75) < 38
     }
 
-    fun isCream(s: Screen, x: Int, y: Int): Boolean {
-        val c = ch(s, x, y) ?: return false
-        return c[0] > 222 && c[1] > 212 && c[2] > 170
-    }
-
-    /** A white X: bright centre, darker just left, right, above and below it. */
-    fun isCloseX(s: Screen, x: Int, y: Int): Boolean =
-        isCream(s, x, y) && listOf(x - 16 to y, x + 16 to y, x to y - 16, x to y + 16)
-            .count { !isCream(s, it.first, it.second) } == 4
-
     fun find(s: Screen, label: String, minY: Int = 0, maxY: Int = 9999): Word? {
         val k = canon(label)
         return s.words.firstOrNull { it.cy in minY..maxY && it.key.contains(k) }
@@ -82,9 +72,8 @@ object Vision {
     fun recommendedSkill(s: Screen): Pair<Int, Int>? {
         var best = 0
         var at: Pair<Int, Int>? = null
-        for (x0 in listOf(122, 438)) for (y0 in 296..1000 step 8) {
+        for (x0 in s.width / 2 - 300..s.width / 2 + 200 step 8) for (y0 in 240..s.height - 220 step 8) {
             var n = 0
-            // frame of the badge only: its middle is the white hand
             for (dx in 0 until 60 step 4) for (dy in 0 until 44 step 4) {
                 val c = ch(s, x0 + dx, y0 + dy) ?: continue
                 if (c[1] > 140 && c[1] - c[0] > 60 && c[1] - c[2] > 50) n++

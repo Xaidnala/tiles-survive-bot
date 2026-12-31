@@ -18,7 +18,8 @@ alliance donations and gathering. It reads the screen on the phone (ML Kit text 
 
 ## Limits
 
-- Made for a 720x1280 (16:9) screen. Other shapes stop with a message.
+- Any upright (portrait) phone or tablet screen. Buttons are found by text, colour and icon, not by fixed positions.
+  Developed from 720x1280 screenshots; other sizes were tested in simulation.
 - The game in English. A game update can move buttons.
 - The phone needs no PIN or pattern lock for scheduled runs.
 - Automation is likely against the game's rules and can get an account banned.

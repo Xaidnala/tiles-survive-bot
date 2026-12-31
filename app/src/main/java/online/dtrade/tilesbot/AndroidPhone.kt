@@ -1,11 +1,13 @@
 package online.dtrade.tilesbot
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import online.dtrade.tilesbot.core.BotStop
+import online.dtrade.tilesbot.core.Icon
 import online.dtrade.tilesbot.core.Phone
 import online.dtrade.tilesbot.core.Screen
 import online.dtrade.tilesbot.core.Word
@@ -43,6 +45,13 @@ class AndroidPhone(private val stop: () -> Boolean) : Phone, AutoCloseable {
 
     override fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long) {
         if (gameInFront()) service().swipe(x1, y1, x2, y2, ms)
+    }
+
+    private val icons = HashMap<String, Icon>()
+    override fun icon(name: String): Icon = icons.getOrPut(name) {
+        val options = BitmapFactory.Options().apply { inScaled = false }
+        val b = service().assets.open("$name.png").use { BitmapFactory.decodeStream(it, null, options)!! }
+        Icon(b.width, b.height) { x, y -> b.getPixel(x, y) }
     }
 
     override fun back() = service().back()
