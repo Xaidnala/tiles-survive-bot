@@ -37,5 +37,6 @@ android {
 dependencies {
     // On-device text recognition, model included in the APK (works offline)
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("androidx.core:core:1.13.1")
     testImplementation("junit:junit:4.13.2")
 }

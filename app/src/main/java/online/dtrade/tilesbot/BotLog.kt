@@ -12,12 +12,12 @@ object BotLog {
 
     @Synchronized fun init(c: Context) {
         if (file != null) return
-        file = File(c.filesDir, "log.txt").also { f -> if (f.exists()) lines.addAll(f.readLines().takeLast(300)) }
+        file = File(c.filesDir, "log.txt").also { f -> if (f.exists()) lines.addAll(f.readLines().takeLast(500)) }
     }
 
     @Synchronized fun add(msg: String) {
         lines.addLast(SimpleDateFormat("dd MMM HH:mm:ss", Locale.US).format(Date()) + "  " + msg)
-        while (lines.size > 300) lines.removeFirst()
+        while (lines.size > 500) lines.removeFirst()
         file?.writeText(lines.joinToString("\n"))
     }
 

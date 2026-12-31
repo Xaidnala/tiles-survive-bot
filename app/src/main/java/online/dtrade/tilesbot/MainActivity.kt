@@ -3,6 +3,7 @@ package online.dtrade.tilesbot
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -11,10 +12,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.InputType
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -29,6 +32,9 @@ class MainActivity : Activity() {
     private lateinit var start: Button
     private lateinit var access: Button
     private lateinit var battery: Button
+    private lateinit var update: Button
+    private lateinit var note: TextView
+    private var release: Updater.Release? = null
     private val prefs by lazy { BotService.prefs(this) }
 
     private val refresh = object : Runnable {
@@ -65,6 +71,10 @@ class MainActivity : Activity() {
         }
         box.addView(start)
 
+        update = button("Check for updates") { updateTapped() }
+        box.addView(update)
+        note = text("Version ${Updater.current(this)}", 14f); box.addView(note)
+
         box.addView(text("Tasks", 18f))
         toggle(box, "mail", "Collect mail")
         toggle(box, "quests", "Claim daily and growth tasks")
@@ -83,12 +93,87 @@ class MainActivity : Activity() {
         choice(box, "Repeat", hours.map { if (it == 0) "Run once" else "Every $it hours" },
             hours.indexOf(prefs.getInt("hours", 0))) { prefs.edit().putInt("hours", hours[it]).apply() }
 
+        box.addView(text("Problem?", 18f))
+        box.addView(button("Share problem report") { shareReport() })
+        box.addView(text("Sends the log and pictures of the last run to an app you choose. The pictures show your game screen.", 13f))
+
         box.addView(text("Log", 18f))
         log = text("", 13f).apply { setTextIsSelectable(true) }
         box.addView(log)
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(box) })
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    // ---------- updates ----------
+
+    private fun background(work: () -> Unit) = Thread {
+        try { work() } catch (e: Exception) {
+            say(e.message ?: "Update failed")
+            runOnUiThread { update.isEnabled = true; if (e is Updater.NeedsToken) askToken() }
+        }
+    }.start()
+
+    private fun say(s: String) = runOnUiThread { note.text = s }
+
+    private fun updateTapped() {
+        update.isEnabled = false
+        val r = release
+        if (r == null) { say("Checking..."); check(); return }
+        if (!packageManager.canRequestPackageInstalls()) {
+            update.isEnabled = true
+            say("Allow Tiles Bot to install updates, then come back and tap again")
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        background {
+            val apk = Updater.download(this, r) { say("Downloading $it%") }
+            runOnUiThread {
+                update.isEnabled = true
+                note.text = "Downloaded ${r.version}. Confirm the install."
+                startActivity(Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(Updater.uri(this, apk), "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            }
+        }
+    }
+
+    private fun check() = background {
+        val r = Updater.latest(this)
+        runOnUiThread {
+            update.isEnabled = true
+            val now = Updater.current(this)
+            if (Updater.isNewer(r.version, now)) {
+                release = r; update.text = "Update to ${r.version}"; note.text = "Version $now. New version available."
+            } else note.text = "Version $now is the newest"
+        }
+    }
+
+    private fun askToken() {
+        val field = EditText(this).apply {
+            hint = "GitHub token"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Private repo")
+            .setMessage("GitHub only shows updates of a private repo with a token. Create a fine-grained token for " +
+                "tiles-survive-bot with Contents: Read-only and paste it here. It stays on this phone. " +
+                "If you make the repo public, no token is needed.")
+            .setView(field)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putString("token", field.text.toString().trim()).apply()
+                say("Checking..."); check()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun shareReport() = background {
+        val zip = Report.make(this)
+        runOnUiThread {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/zip")
+                .putExtra(Intent.EXTRA_STREAM, Updater.uri(this, zip))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share problem report"))
+        }
     }
 
     override fun onResume() { super.onResume(); handler.post(refresh) }

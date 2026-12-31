@@ -83,14 +83,30 @@ class Bot(private val p: Phone, private val cfg: Settings) {
 
     private fun tap(w: Word, wait: Long = 1800) = tap(w.cx, w.cy, wait)
 
-    /** The bottom 12% of the screen, where the main menu is on every screen size. */
-    private fun menuY(s: Screen) = s.height * 88 / 100
+    /**
+     * The main menu's labels. Chat lines sit right above the menu and also contain words like
+     * "Alliance" or "Settlement", so a label only counts when it is the whole text and in the
+     * same row as the other menu labels.
+     */
+    private fun menu(s: Screen): Map<String, Word> {
+        val names = listOf("Exploration", "Heroes", "Alliance", "Store", "Backpack", "Settlement", "Wilderness")
+        val found = s.words.filter { it.cy > s.height * 85 / 100 }
+            .mapNotNull { w -> names.firstOrNull { almost(canon(it), w.key) }?.let { it to w } }
+        val row = found.map { (_, w) -> found.filter { abs(it.second.cy - w.cy) <= 14 } }
+            .maxWithOrNull(compareBy({ r -> r.map { it.first }.distinct().size }, { r -> r.first().second.cy }))
+            ?: return emptyMap()
+        if (row.map { it.first }.distinct().size < 3) return emptyMap()
+        val m = row.toMap().toMutableMap()
+        val a = m["Heroes"]; val b = m["Store"]
+        if ("Alliance" !in m && a != null && b != null) // it sits exactly between these two
+            m["Alliance"] = Word("Alliance", (a.l + b.l) / 2, a.t, (a.r + b.r) / 2, a.b)
+        return m
+    }
 
-    fun isHome(s: Screen) =
-        listOf("Heroes", "Store", "Backpack").count { has(s, it, minY = menuY(s)) } >= 2
+    fun isHome(s: Screen) = menu(s).isNotEmpty()
 
-    private fun townButton(s: Screen) = find(s, "Settlement", minY = menuY(s))
-    private fun wildButton(s: Screen) = find(s, "Wilderness", minY = menuY(s))
+    private fun townButton(s: Screen) = menu(s)["Settlement"]
+    private fun wildButton(s: Screen) = menu(s)["Wilderness"]
 
     private fun tapIcon(name: String, x: IntRange, y: IntRange) {
         val at = p.icon(name).find(look(), x.first, y.first, x.last, y.last)
@@ -189,7 +205,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
             // the news ticker can cover a tab's name; then use its place under the title
             val w = s.words.firstOrNull { it.key == canon(tab) && it.cy in top + 40..top + 150 }
             tap(w?.cx ?: (s.width / 2 + dx), w?.cy ?: (top + 92), 1300)
-            greenButton(look(), "Read & Claim")?.let { tap(it, 2500); closeReward() }
+            greenButton(look(), "Read & Claim")?.let { tap(it, 2500); p.log("Collected $tab mail"); closeReward() }
         }
         home(6)
     }
@@ -199,22 +215,28 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         tapIcon("quests", 0..h.width / 3, h.height / 2..h.height - 90)
         val s = expect("Daily")
         claimAll()
-        (find(look(), "Growth") ?: find(s, "Growth"))?.let { tap(it, 1500); claimAll() }
+        (lowest(look(), "Growth") ?: lowest(s, "Growth"))?.let { tap(it, 1500); claimAll() }
         home(6)
     }
 
+    private fun lowest(s: Screen, label: String) =
+        s.words.filter { it.key.contains(canon(label)) }.maxByOrNull { it.cy }
+
     private fun claimAll() {
         val b = greenButton(look(), "Claim All") ?: return
+        p.log("Claimed all")
         tap(b, 2500)
         closeReward()
     }
 
     private fun openAlliance(tile: String, title: String) {
         val h = look()
-        val nav = find(h, "Alliance", minY = menuY(h)) ?: throw TaskFail("no Alliance button")
+        val nav = menu(h)["Alliance"] ?: throw TaskFail("no Alliance button")
         tap(nav.cx, nav.cy - 24, 2500)
         val s = expect("Rankings")
-        val w = find(s, tile, minY = 300) ?: throw TaskFail("no $tile button")
+        // the notice board above the tiles is free text, so take the lowest match
+        val w = s.words.filter { it.key.contains(canon(tile)) && it.cy > 300 && it.text.length < tile.length + 5 }
+            .maxByOrNull { it.cy } ?: throw TaskFail("no $tile button")
         tap(w, 2200)
         expect(title)
     }
@@ -257,7 +279,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         if (cfg.resource != "AUTO") return cfg.resource
         town()
         val h = look()
-        val bar = h.words.filter { it.cy < 130 && it.cx > h.width - 160 && it.text.any(Char::isDigit) }
+        val bar = h.words.filter { it.cy < 170 && it.cx > h.width - 160 && Regex("[0-9][KMB]$").containsMatchIn(it.text.trim()) }
             .minByOrNull { it.cy } ?: throw TaskFail("could not see the resource bar")
         tap(bar)
         val s = expect("Resource Overview")

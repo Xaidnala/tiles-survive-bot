@@ -10,6 +10,12 @@ alliance donations and gathering. It reads the screen on the phone (ML Kit text 
    If Android says "restricted setting": App info > three dots > Allow restricted settings.
 3. Pick the tasks and tap **Start**. Stop from the app or the notification.
 
+## Updates and problems
+
+- **Check for updates** installs the newest release of this repo. While the repo is private the app asks once for a
+  fine-grained GitHub token (this repo only, Contents: Read-only). A public repo needs no token.
+- **Share problem report** makes a zip of the log and a picture of every tap in the last run.
+
 ## Spending rules
 
 - Action buttons are pressed only when they are green and show no price. Gem buttons are yellow, so they are never pressed.

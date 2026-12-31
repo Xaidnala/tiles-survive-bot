@@ -18,6 +18,27 @@ fun canon(s: String): String = buildString {
     }
 }
 
+/** True when the texts differ by at most one wrong, missing or extra letter. */
+fun almost(a: String, b: String): Boolean {
+    if (a == b) return true
+    if (kotlin.math.abs(a.length - b.length) > 1) return false
+    var i = 0
+    while (i < a.length && i < b.length && a[i] == b[i]) i++
+    return a.drop(i + 1) == b.drop(i + 1) || a.drop(i + 1) == b.drop(i) || a.drop(i) == b.drop(i + 1)
+}
+
+/** Joins the words of one text line, but starts a new entry at every wide gap (separate buttons). */
+fun splitLine(parts: List<Word>): List<Word> {
+    val out = ArrayList<Word>()
+    for (w in parts.sortedBy { it.l }) {
+        val p = out.lastOrNull()
+        if (p != null && w.l - p.r < maxOf(w.b - w.t, p.b - p.t))
+            out[out.size - 1] = Word(p.text + " " + w.text, p.l, minOf(p.t, w.t), w.r, maxOf(p.b, w.b))
+        else out.add(w)
+    }
+    return out
+}
+
 interface Screen {
     val width: Int
     val height: Int

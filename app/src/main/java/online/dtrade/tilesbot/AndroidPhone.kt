@@ -2,6 +2,9 @@ package online.dtrade.tilesbot
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -11,6 +14,7 @@ import online.dtrade.tilesbot.core.Icon
 import online.dtrade.tilesbot.core.Phone
 import online.dtrade.tilesbot.core.Screen
 import online.dtrade.tilesbot.core.Word
+import online.dtrade.tilesbot.core.splitLine
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -31,8 +35,10 @@ class AndroidPhone(private val stop: () -> Boolean) : Phone, AutoCloseable {
     override fun look(): Screen {
         val bmp = service().screenshot()
         val text = Tasks.await(ocr.process(InputImage.fromBitmap(bmp, 0)), 20, TimeUnit.SECONDS)
-        val words = text.textBlocks.flatMap { it.lines }.mapNotNull { l ->
-            l.boundingBox?.let { Word(l.text, it.left, it.top, it.right, it.bottom) }
+        val words = text.textBlocks.flatMap { it.lines }.flatMap { l ->
+            splitLine(l.elements.mapNotNull { e ->
+                e.boundingBox?.let { Word(e.text, it.left, it.top, it.right, it.bottom) }
+            })
         }
         last?.bitmap?.recycle()
         return Shot(bmp, words).also { last = it }
@@ -40,11 +46,28 @@ class AndroidPhone(private val stop: () -> Boolean) : Phone, AutoCloseable {
 
     override fun tap(x: Int, y: Int) {
         // Never touch anything outside the game (Play Store payment sheet, browser, other apps)
-        if (gameInFront()) service().tap(x, y)
+        if (!gameInFront()) return
+        record(x, y)
+        service().tap(x, y)
     }
 
     override fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long) {
         if (gameInFront()) service().swipe(x1, y1, x2, y2, ms)
+    }
+
+    /** Keeps a small picture of every tap of the last run, for the problem report. */
+    private val tapsDir = File(service().filesDir, "report/taps").apply { deleteRecursively(); mkdirs() }
+    private var taps = 0
+    private fun record(x: Int, y: Int) {
+        val s = last ?: return
+        if (++taps > 250) return
+        val c = s.bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        val pen = Paint().apply { color = Color.RED; style = Paint.Style.STROKE; strokeWidth = 6f }
+        Canvas(c).drawCircle(x.toFloat(), y.toFloat(), 28f, pen)
+        val name = "%03d_%d_%d".format(taps, x, y)
+        File(tapsDir, "$name.jpg").outputStream().use { c.compress(Bitmap.CompressFormat.JPEG, 45, it) }
+        File(tapsDir, "$name.txt").writeText(s.words.joinToString("\n") { "${it.cx},${it.cy} ${it.text}" })
+        c.recycle()
     }
 
     private val icons = HashMap<String, Icon>()
@@ -75,7 +98,7 @@ class AndroidPhone(private val stop: () -> Boolean) : Phone, AutoCloseable {
 
     override fun saveShot(tag: String) {
         val s = last ?: return
-        val dir = File(service().getExternalFilesDir(null), "problems").apply { mkdirs() }
+        val dir = File(service().filesDir, "report/problems").apply { mkdirs() }
         dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(19)?.forEach { it.delete() }
         val name = "${System.currentTimeMillis()}-${tag.replace(' ', '_')}"
         File(dir, "$name.jpg").outputStream().use { s.bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
