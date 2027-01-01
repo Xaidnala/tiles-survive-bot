@@ -27,6 +27,8 @@ data class Settings(
     /** AUTO, FOOD, WOOD, METAL or GAS */
     val resource: String = "AUTO",
     val maxMarches: Int = 5,
+    /** Do Intel only on alliance duel days that give points for it. */
+    val intelOnDuelOnly: Boolean = true,
 )
 
 /** Ends the run on purpose. */
@@ -451,7 +453,35 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         }
     }
 
+    /** Reads today's alliance duel page. Returns false when Intel gives no points or no duel is running. */
+    private fun duelCountsIntel(): Boolean {
+        val h = look()
+        val at = p.icon("duel").find(h, h.width / 2, 120, h.width, h.height * 60 / 100)
+        if (at == null) { p.log("No alliance duel icon today"); return false }
+        tap(at.first, at.second, 3000)
+        expect("Complete these tasks")
+        var found = false
+        for (i in 1..4) { // the task list is longer than the screen
+            val s = look()
+            val head = find(s, "Complete these tasks") ?: break
+            val row = s.words.firstOrNull { it.cy > head.cy + 20 && it.key.contains(canon("Intel Mission")) }
+            if (row != null) {
+                val points = s.words.firstOrNull { it.cx > row.r && abs(it.cy - row.cy) < 20 && it.text.contains('+') }
+                p.log("Duel today counts Intel missions ${points?.text ?: ""}")
+                found = true
+                break
+            }
+            p.swipe(s.width / 2, head.cy + 330, s.width / 2, head.cy + 80, 600); p.sleep(1200)
+        }
+        if (!home(6)) throw TaskFail("could not leave the duel page")
+        return found
+    }
+
     fun intel() {
+        if (cfg.intelOnDuelOnly && !duelCountsIntel()) {
+            p.log("Intel saved for a duel day that counts it")
+            return
+        }
         wild()
         val h = look()
         tapIcon("intel", 0..h.width / 3, h.height / 2..h.height - 90)

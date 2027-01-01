@@ -34,7 +34,8 @@ class BotService : Service() {
         fun settings(c: Context) = prefs(c).run {
             Settings(
                 on = Bot.TASKS.map { it.first }.filter { getBoolean(it, true) }.toSet(),
-                resource = getString("resource", "AUTO")!!, maxMarches = getInt("marches", 5)
+                resource = getString("resource", "AUTO")!!, maxMarches = getInt("marches", 5),
+                intelOnDuelOnly = getBoolean("intelDuel", true)
             )
         }
     }

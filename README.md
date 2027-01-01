@@ -11,6 +11,11 @@ daily and growth tasks. Each can be switched off. It reads the screen on the pho
    If Android says "restricted setting": App info > three dots > Allow restricted settings.
 3. Pick the tasks and tap **Start**. Stop from the app or the notification.
 
+## Intel and the alliance duel
+
+With "Only on alliance duel days that count Intel missions" (Settings) the bot first opens the duel page and looks for
+"Complete 1 Intel Mission" in today's task list. If it is not there, Intel is skipped and the stamina is kept.
+
 ## Updates and problems
 
 - **Check for updates** installs the newest release of this repo. While the repo is private the app asks once for a

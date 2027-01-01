@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,23 +14,27 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
-import online.dtrade.tilesbot.core.Bot
 
 @SuppressLint("SetTextI18n", "UseSwitchCompatOrMaterialCode", "BatteryLife")
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
     private lateinit var log: TextView
+    private lateinit var recent: TextView
     private lateinit var start: Button
     private lateinit var access: Button
     private lateinit var battery: Button
@@ -48,66 +53,150 @@ class MainActivity : Activity() {
             start.text = if (BotService.active) "Stop" else "Start"
             start.isEnabled = ready || BotService.active
             val t = BotLog.text()
-            if (log.text.toString() != t) log.text = t
+            if (log.text.toString() != t) {
+                log.text = t
+                recent.text = t.lineSequence().take(6).joinToString("\n").ifEmpty { "No runs yet" }
+            } else if (recent.text.isEmpty()) recent.text = "No runs yet"
             handler.postDelayed(this, 1000)
         }
     }
 
+    private class Tab(val title: String, val icon: Int)
+    private val tabs = listOf(
+        Tab("Home", R.drawable.tab_home), Tab("Tasks", R.drawable.tab_tasks),
+        Tab("Settings", R.drawable.tab_settings), Tab("Log", R.drawable.tab_log)
+    )
+    private val pages = ArrayList<View>()
+    private val buttons = ArrayList<LinearLayout>()
+    private var tab = 0
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         BotLog.init(this)
-        val pad = dp(20)
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
+        val frame = FrameLayout(this)
+        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        for (fill in listOf(::homePage, ::tasksPage, ::settingsPage, ::logPage)) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(12), dp(20), dp(24))
+            }
+            fill(box)
+            val page = ScrollView(this).apply { addView(box) }
+            pages.add(page)
+            frame.addView(page, FrameLayout.LayoutParams(-1, -1))
+        }
+        root.addView(View(this).apply { setBackgroundColor(0x33888888) }, LinearLayout.LayoutParams(-1, dp(1)))
+        root.addView(bottomMenu(), LinearLayout.LayoutParams(-1, dp(64)))
+        setContentView(root)
+        show(b?.getInt("tab") ?: 0)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
 
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("tab", tab) }
+
+    private fun bottomMenu() = LinearLayout(this).apply {
+        for ((i, t) in tabs.withIndex()) {
+            val item = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true; isFocusable = true
+                contentDescription = t.title
+                val ripple = TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+                setBackgroundResource(ripple.resourceId)
+                setOnClickListener { show(i) }
+                addView(ImageView(context).apply { setImageResource(t.icon) }, LinearLayout.LayoutParams(dp(24), dp(24)))
+                addView(TextView(context).apply { text = t.title; textSize = 12f; setPadding(0, dp(4), 0, 0) },
+                    LinearLayout.LayoutParams(-2, -2))
+            }
+            buttons.add(item)
+            addView(item, LinearLayout.LayoutParams(0, -1, 1f))
+        }
+    }
+
+    private fun show(index: Int) {
+        tab = index
+        title = if (index == 0) "Tiles Bot" else tabs[index].title
+        val on = themeColor(android.R.attr.colorAccent)
+        val off = themeColor(android.R.attr.textColorSecondary)
+        for (i in tabs.indices) {
+            pages[i].visibility = if (i == index) View.VISIBLE else View.GONE
+            val c = if (i == index) on else off
+            buttons[i].isSelected = i == index
+            (buttons[i].getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(c)
+            (buttons[i].getChildAt(1) as TextView).setTextColor(c)
+        }
+    }
+
+    private fun themeColor(attr: Int): Int {
+        val a = obtainStyledAttributes(intArrayOf(attr))
+        val c = a.getColor(0, 0xFF888888.toInt())
+        a.recycle()
+        return c
+    }
+
+    private fun homePage(box: LinearLayout) {
         status = text("", 24f); box.addView(status)
+        start = button("Start") {
+            val i = Intent(this, BotService::class.java)
+            if (BotService.active) startService(i.setAction(BotService.STOP)) else startForegroundService(i)
+        }
+        box.addView(start)
         access = button("Turn on screen control") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         box.addView(access)
         battery = button("Allow running in background") {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         }
         box.addView(battery)
-        start = button("Start") {
-            val i = Intent(this, BotService::class.java)
-            if (BotService.active) startService(i.setAction(BotService.STOP)) else startForegroundService(i)
-        }
-        box.addView(start)
+        box.addView(text("Latest activity", 18f))
+        recent = text("", 14f); box.addView(recent)
+    }
 
-        update = button("Check for updates") { updateTapped() }
-        box.addView(update)
-        note = text("Version ${Updater.current(this)}", 14f); box.addView(note)
-
-        box.addView(text("Tasks", 18f))
-        val labels = mapOf(
-            "vip" to "VIP chests", "recruit" to "Free hero recruitment", "shop" to "Free shop and pass rewards",
-            "mail" to "Collect mail", "rally" to "Daily Roaming Infected rally (20 stamina)",
-            "explore" to "Exploration chest", "arena" to "Arena, 5 free fights",
-            "honor" to "Honor Expedition quick challenge", "intel" to "Intel Post (uses stamina)",
-            "crates" to "Alliance crates and gifts", "donate" to "Donate resources to alliance tech",
-            "gather" to "Send marches to gather", "quests" to "Claim daily and growth tasks"
+    private fun tasksPage(box: LinearLayout) {
+        val groups = listOf(
+            "Free rewards" to listOf("vip" to "VIP chests", "recruit" to "Free hero recruitment",
+                "shop" to "Free shop and pass rewards", "mail" to "Collect mail",
+                "explore" to "Exploration chest", "quests" to "Claim daily and growth tasks"),
+            "Alliance" to listOf("crates" to "Claim crates and gifts", "donate" to "Donate resources to tech"),
+            "Fights" to listOf("rally" to "Daily Roaming Infected rally (20 stamina)", "arena" to "Arena, 5 free fights",
+                "honor" to "Honor Expedition quick challenge", "intel" to "Intel Post (uses stamina)"),
+            "Resources" to listOf("gather" to "Send marches to gather")
         )
-        for ((name, title) in Bot.TASKS) toggle(box, name, labels[name] ?: title)
+        for ((name, items) in groups) {
+            box.addView(text(name, 18f))
+            for ((key, label) in items) toggle(box, key, label)
+        }
+    }
 
-        choice(box, "Gather", listOf("Lowest resource", "Food", "Wood", "Metal", "Gas"),
-            listOf("AUTO", "FOOD", "WOOD", "METAL", "GAS").indexOf(prefs.getString("resource", "AUTO"))) {
-            prefs.edit().putString("resource", listOf("AUTO", "FOOD", "WOOD", "METAL", "GAS")[it]).apply()
-        }
-        choice(box, "Marches", (1..6).map { "$it" }, prefs.getInt("marches", 5) - 1) {
-            prefs.edit().putInt("marches", it + 1).apply()
-        }
+    private fun settingsPage(box: LinearLayout) {
+        box.addView(text("Schedule", 18f))
         val hours = listOf(0, 2, 4, 6, 8, 10, 12)
         choice(box, "Repeat", hours.map { if (it == 0) "Run once" else "Every $it hours" },
             hours.indexOf(prefs.getInt("hours", 0))) { prefs.edit().putInt("hours", hours[it]).apply() }
 
-        box.addView(text("Problem?", 18f))
+        box.addView(text("Intel Post", 18f))
+        toggle(box, "intelDuel", "Only on alliance duel days that count Intel missions")
+
+        box.addView(text("Gathering", 18f))
+        val kinds = listOf("AUTO", "FOOD", "WOOD", "METAL", "GAS")
+        choice(box, "Resource", listOf("Lowest resource", "Food", "Wood", "Metal", "Gas"),
+            kinds.indexOf(prefs.getString("resource", "AUTO"))) { prefs.edit().putString("resource", kinds[it]).apply() }
+        choice(box, "Marches", (1..6).map { "$it" }, prefs.getInt("marches", 5) - 1) {
+            prefs.edit().putInt("marches", it + 1).apply()
+        }
+
+        box.addView(text("App", 18f))
+        note = text("Version ${Updater.current(this)}", 14f); box.addView(note)
+        update = button("Check for updates") { updateTapped() }
+        box.addView(update)
+    }
+
+    private fun logPage(box: LinearLayout) {
         box.addView(button("Share problem report") { shareReport() })
         box.addView(text("Sends the log and pictures of the last run to an app you choose. The pictures show your game screen.", 13f))
-
-        box.addView(text("Log", 18f))
         log = text("", 13f).apply { setTextIsSelectable(true) }
         box.addView(log)
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(box) })
-
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     // ---------- updates ----------
