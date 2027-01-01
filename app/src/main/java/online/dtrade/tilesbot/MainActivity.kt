@@ -389,10 +389,12 @@ class MainActivity : Activity() {
         box.addView(ui.text("Tap sections in the order you want. With none chosen, the bot takes any unfinished one. Maxed sections are skipped.", 14f, R.color.ink_soft)
             .apply { setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0); setLineSpacing(0f, 1.15f) })
         val card = ui.card(box, 8)
+        // chosen ones first; fixed while the page is open, so nothing jumps under the finger
+        val shown = BotService.sections(this).let { it + (Bot.SECTIONS - it.toSet()) }
         fun draw() {
             card.removeAllViews()
             val chosen = BotService.sections(this)
-            for (name in Bot.SECTIONS) {
+            for (name in shown) {
                 val at = chosen.indexOf(name)
                 card.addView(ui.ranked(name, if (at < 0) 0 else at + 1) {
                     val now = BotService.sections(this)
