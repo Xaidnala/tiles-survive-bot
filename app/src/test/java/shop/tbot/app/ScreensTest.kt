@@ -22,6 +22,9 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class ScreensTest {
+    /** Tests must never reach the real server. Nothing answers on this port. */
+    @org.junit.Before fun noServer() { Account.SERVER = "http://127.0.0.1:9" }
+
     private fun account(c: android.content.Context) = c.getSharedPreferences("account", android.content.Context.MODE_PRIVATE)
 
     private fun save(root: View, name: String) {
