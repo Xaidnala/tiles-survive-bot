@@ -5,7 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.SpannableStringBuilder
@@ -91,7 +91,8 @@ class Ui(private val c: Context) {
     }
 
     private fun pill(id: Int, w: Int, h: Int) = round(color(id), h / 2).apply { setSize(dp(w), dp(h)) }
-    private fun knob(id: Int) = InsetDrawable(pill(id, 24, 24), dp(4))
+    // not an InsetDrawable: Switch reads its inset as padding and stretches the knob over it
+    private fun knob(id: Int) = LayerDrawable(arrayOf<Drawable>(pill(id, 24, 24))).apply { setLayerInset(0, dp(4), dp(4), dp(4), dp(4)) }
     private fun onOff(on: Drawable, off: Drawable) = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_checked), on); addState(intArrayOf(), off)
     }
