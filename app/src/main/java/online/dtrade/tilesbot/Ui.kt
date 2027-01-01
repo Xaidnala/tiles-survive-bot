@@ -108,6 +108,45 @@ class Ui(private val c: Context) {
         setOnCheckedChangeListener { _, v -> change(v) }
     }
 
+    /** Tap the text for the task's page, or the switch to turn it on or off. */
+    fun taskRow(title: String, sub: String, on: Boolean, change: (Boolean) -> Unit, open: () -> Unit) = LinearLayout(c).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(text(twoLines(title, sub), 16f).apply {
+            tag = "text"; setLineSpacing(0f, 1.1f); gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(68); setPadding(0, dp(10), dp(8), dp(10))
+            val arrow = c.getDrawable(R.drawable.chevron)!!.mutate().apply { setTint(color(R.color.ink_soft)) }
+            setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null)
+            compoundDrawablePadding = dp(8)
+            background = RippleDrawable(ColorStateList.valueOf(0x33888888), null, round(-1, 12))
+            setOnClickListener { open() }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(toggle("", "", on, change).apply {
+            tag = "switch"; contentDescription = title; minWidth = dp(64); gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) })
+    }
+
+    fun back(label: String, go: () -> Unit) = text(label, 16f, R.color.leaf, true).apply {
+        gravity = Gravity.CENTER_VERTICAL; minWidth = dp(48); setPadding(0, 0, dp(16), 0)
+        val arrow = c.getDrawable(R.drawable.back)!!.mutate().apply { setTint(color(R.color.leaf)) }
+        setCompoundDrawablesRelativeWithIntrinsicBounds(arrow, null, null, null)
+        contentDescription = "Back to $label"
+        background = RippleDrawable(ColorStateList.valueOf(0x33888888), null, round(-1, 12))
+        setOnClickListener { go() }
+    }
+
+    /** A choice with its place in the order, 0 when it is not chosen. */
+    fun ranked(title: String, place: Int, go: () -> Unit) = LinearLayout(c).apply {
+        gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(56)
+        background = RippleDrawable(ColorStateList.valueOf(0x33888888), null, round(-1, 12))
+        addView(text(title, 16f, strong = place > 0), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(text(if (place > 0) "$place" else "", 14f, R.color.on_leaf, true).apply {
+            gravity = Gravity.CENTER
+            background = round(color(if (place > 0) R.color.leaf else R.color.tile_wait), 14)
+        }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        contentDescription = if (place > 0) "$title, number $place" else "$title, not chosen"
+        setOnClickListener { go() }
+    }
+
     /** A setting that opens a list. The chevron and the value show that it can be tapped. */
     fun choice(title: String, value: String, go: (TextView) -> Unit) = LinearLayout(c).apply {
         gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(64)

@@ -28,6 +28,11 @@ every page in light, dark and large text and fails when something is smaller tha
   fine-grained GitHub token (this repo only, Contents: Read-only). A public repo needs no token.
 - **Share problem report** makes a zip of the log and a picture of every tap in the last run.
 
+## Task pages
+
+Tap a task for its own page: what it does, its options, and **Run only this now**. Research, Troop training and
+Building use resources and start switched off. For Research you choose sections in order of priority.
+
 ## Spending rules
 
 - Action buttons are pressed only when they are green and show no price. Gem buttons are yellow, so they are never pressed.

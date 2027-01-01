@@ -30,6 +30,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Switch
+import android.widget.Toast
+import online.dtrade.tilesbot.core.Bot
 import online.dtrade.tilesbot.core.TaskState
 
 @SuppressLint("SetTextI18n", "UseSwitchCompatOrMaterialCode", "BatteryLife")
@@ -49,6 +52,7 @@ class MainActivity : Activity() {
     private var release: Updater.Release? = null
 
     private lateinit var pill: View
+    private lateinit var detailHost: FrameLayout
     private lateinit var status: TextView
     private lateinit var detail: TextView
     private lateinit var board: TileBoard
@@ -77,14 +81,12 @@ class MainActivity : Activity() {
                 isAccessibilityHeading = true; setPadding(ui.dp(4), 0, 0, ui.dp(4))
             })
             fill(box)
-            // on a tablet the column stays a comfortable width
-            val wide = resources.displayMetrics.widthPixels > ui.dp(640)
-            val holder = FrameLayout(this)
-            holder.addView(box, FrameLayout.LayoutParams(if (wide) ui.dp(600) else MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
-            val page = ScrollView(this).apply { addView(holder) }
+            val page = pageOf(box)
             pages.add(page)
             frame.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
+        detailHost = FrameLayout(this).apply { visibility = View.GONE }
+        frame.addView(detailHost, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         val bar = bottomMenu()
         root.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.setOnApplyWindowInsetsListener { _, insets ->
@@ -95,10 +97,19 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         show(b?.getInt("tab") ?: 0, false)
+        b?.getString("task")?.let { key -> groups.flatMap { it.second }.firstOrNull { it.key == key }?.let { openTask(it, false) } }
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
-    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("tab", tab) }
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("tab", tab); out.putString("task", openTask) }
+
+    /** On a tablet the column stays a comfortable width. */
+    private fun pageOf(box: View): ScrollView {
+        val wide = resources.displayMetrics.widthPixels > ui.dp(640)
+        val holder = FrameLayout(this)
+        holder.addView(box, FrameLayout.LayoutParams(if (wide) ui.dp(600) else MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+        return ScrollView(this).apply { addView(holder) }
+    }
 
     // ---------- bottom menu ----------
 
@@ -134,6 +145,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(index: Int, animate: Boolean) {
+        if (openTask != null) closeTask()
         val same = index == tab && animate
         tab = index
         for (i in tabs.indices) {
@@ -200,7 +212,7 @@ class MainActivity : Activity() {
         val skipped = run.count { it.state == TaskState.SKIPPED }
         val playing = RunState.current()
         val hours = prefs.getInt("hours", 0)
-        val on = online.dtrade.tilesbot.core.Bot.TASKS.count { prefs.getBoolean(it.first, true) }
+        val on = Bot.TASKS.count { BotService.isOn(this, it.first) }
         status.text = when {
             active && playing != null -> playing
             active -> if (BotService.status == "Playing") "Opening the game" else BotService.status
@@ -238,27 +250,158 @@ class MainActivity : Activity() {
 
     // ---------- tasks ----------
 
+    /** One task as the person sees it. Its options are on its own page. */
+    private class Task(val key: String, val title: String, val sub: String, val about: String)
+
+    private val groups = listOf(
+        "Free rewards" to listOf(
+            Task("vip", "VIP chests", "Daily chest and points", "Opens the free VIP chest and collects the daily VIP points."),
+            Task("signin", "Event sign-in", "Daily gift in Events", "Collects today's sign-in gift, and the 7, 15 and 22 day gifts when they are ready."),
+            Task("recruit", "Hero recruitment", "Free draws only", "Uses free draws. Tickets and gems are never spent."),
+            Task("shop", "Shop and passes", "Free chests and pass rewards", "Opens only shop tabs with a red dot and takes what is free there."),
+            Task("mail", "Mail", "Read and claim every tab", "Reads and claims Reports, System and Alliance mail. Nothing is deleted."),
+            Task("explore", "Exploration chest", "Idle rewards", "Collects the rewards that built up in Exploration."),
+            Task("quests", "Quests", "Season, growth and daily", "Claims finished tasks in all three tabs. It runs last, so the other tasks count.")),
+        "Grow your settlement" to listOf(
+            Task("research", "Research", "Uses resources", "Starts research in every free lab. Unlocked techs are taken from top to bottom. Gems and speedups are never used."),
+            Task("train", "Troop training", "Uses resources", "Collects finished troops and starts the highest level again in every free barracks."),
+            Task("build", "Building", "Uses resources", "Upgrades the building the game suggests in every free builder slot."),
+            Task("gather", "Gathering", "Sends your free marches", "Sends free marches to the highest level resource tiles.")),
+        "Alliance" to listOf(
+            Task("crates", "Crates and gifts", "Claims them all", "Claims Infected Power Crates and Alliance Gifts."),
+            Task("donate", "Tech donations", "Uses metal and other resources", "Donates to the skill your alliance recommends. The gem button is never used.")),
+        "Fights" to listOf(
+            Task("rally", "Daily rally", "One Roaming Infected, 20 stamina", "Starts one rally a day while the first kill reward is open, and only when your troops are stronger."),
+            Task("arena", "Arena", "Free fights, weakest opponent", "Fights the weakest opponent on the list. Extra attempts are never bought."),
+            Task("honor", "Honor Expedition", "Quick challenge", "Runs the quick challenge in every city."),
+            Task("intel", "Intel Post", "Uses stamina", "Claims finished missions and quick completes the rest. Stamina is never bought."))
+    )
+
+    private val subs = HashMap<String, TextView>()
+
     private fun tasksPage(box: LinearLayout) {
-        class T(val key: String, val title: String, val sub: String)
-        val groups = listOf(
-            "Free rewards" to listOf(
-                T("vip", "VIP chests", "Daily chest and points"), T("recruit", "Hero recruitment", "Free draws only"),
-                T("shop", "Shop and passes", "Free chests and pass rewards"), T("mail", "Mail", "Read and claim every tab"),
-                T("explore", "Exploration chest", "Idle rewards"), T("quests", "Quests", "Daily and growth tasks")),
-            "Alliance" to listOf(
-                T("crates", "Crates and gifts", ""), T("donate", "Tech donations", "Uses metal and other resources")),
-            "Fights" to listOf(
-                T("rally", "Daily rally", "One Roaming Infected, 20 stamina"), T("arena", "Arena", "5 free fights, weakest opponent"),
-                T("honor", "Honor Expedition", "Quick challenge"), T("intel", "Intel Post", "Uses stamina")),
-            "Resources" to listOf(T("gather", "Gathering", "Sends your free marches"))
-        )
         for ((name, list) in groups) {
             ui.heading(box, name)
             val card = ui.card(box, 8)
-            for (t in list) card.addView(ui.toggle(t.title, t.sub, prefs.getBoolean(t.key, true)) {
-                prefs.edit().putBoolean(t.key, it).apply()
-            })
+            for (t in list) card.addView(ui.taskRow(t.title, summary(t), BotService.isOn(this, t.key), { setOn(t.key, it) }) { openTask(t) }
+                .also { subs[t.key] = it.findViewWithTag("text") })
         }
+    }
+
+    private fun setOn(key: String, on: Boolean) = prefs.edit().putBoolean(key, on).apply()
+
+    /** The line under a task's name: what is chosen on its page, or what it does. */
+    private fun summary(t: Task): String {
+        fun n(k: String, d: Int) = prefs.getInt(k, d)
+        return when (t.key) {
+            "research" -> BotService.sections(this).let { if (it.isEmpty()) "Any unfinished section" else it.joinToString(", ") }
+            "train" -> (1..3).filter { prefs.getBoolean("barracks$it", true) }
+                .let { if (it.isEmpty()) "No barracks chosen" else if (it.size == 3) "All barracks" else "Barracks " + it.joinToString(" and ") }
+            "build" -> n("maxBuilds", 2).let { if (it == 1) "1 building per run" else "Up to $it buildings per run" }
+            "gather" -> resources[kinds.indexOf(prefs.getString("resource", "AUTO")).coerceAtLeast(0)] + ", ${n("marches", 5)} marches"
+            "donate" -> "Up to ${n("maxDonations", 25)} donations"
+            "arena" -> n("arenaFights", 5).let { if (it == 1) "1 free fight" else "Up to $it free fights" }
+            "intel" -> if (prefs.getBoolean("intelDuel", true)) "Only on duel days that count it" else "Every run"
+            else -> t.sub
+        }
+    }
+
+    private val kinds = listOf("AUTO", "FOOD", "WOOD", "METAL", "GAS")
+    private val resources = listOf("Lowest resource", "Food", "Wood", "Metal", "Gas")
+    private var openTask: String? = null
+
+    private fun openTask(t: Task, animate: Boolean = true) {
+        openTask = t.key
+        val box = ui.column().apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(32)) }
+        box.addView(ui.back("Tasks") { closeTask() }, LinearLayout.LayoutParams(WRAP_CONTENT, ui.dp(48)))
+        box.addView(ui.text(t.title, 28f, strong = true).apply { isAccessibilityHeading = true; setPadding(ui.dp(4), 0, 0, 0) })
+        box.addView(ui.text(t.about, 16f, R.color.ink_soft).apply { setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(4)); setLineSpacing(0f, 1.15f) })
+        ui.card(box).addView(ui.toggle("Use in every run", "", BotService.isOn(this, t.key)) { setOn(t.key, it) })
+        options(t.key, box)
+        box.addView(ui.button("Run only this now", true) {
+            when {
+                BotService.active -> Toast.makeText(this, "Stop the current run first", Toast.LENGTH_SHORT).show()
+                !TouchService.ready -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                else -> { closeTask(); show(0, true); startForegroundService(Intent(this, BotService::class.java).putExtra(BotService.ONLY, t.key)) }
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(24) })
+        val page = pageOf(box)
+        detailHost.removeAllViews()
+        detailHost.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        detailHost.visibility = View.VISIBLE
+        pages[1].visibility = View.GONE
+        if (animate) {
+            page.alpha = 0f; page.translationX = ui.dp(24).toFloat()
+            page.animate().alpha(1f).translationX(0f).setDuration(250).setInterpolator(Ui.TRAVEL).start()
+        }
+    }
+
+    private fun closeTask() {
+        openTask = null
+        detailHost.visibility = View.GONE
+        detailHost.removeAllViews()
+        if (tab == 1) { pages[1].visibility = View.VISIBLE; pages[1].alpha = 0f; pages[1].animate().alpha(1f).setDuration(150).start() }
+        // the switch and the summary may have changed on the task's own page
+        for ((_, list) in groups) for (t in list) subs[t.key]?.let { v ->
+            v.text = ui.twoLines(t.title, summary(t))
+            (v.parent as View).findViewWithTag<Switch>("switch").isChecked = BotService.isOn(this, t.key)
+        }
+    }
+
+    @Deprecated("Used on every supported Android version")
+    override fun onBackPressed() {
+        @Suppress("DEPRECATION")
+        if (openTask != null) closeTask() else super.onBackPressed()
+    }
+
+    private fun flag(card: LinearLayout, key: String, title: String, sub: String = "") =
+        card.addView(ui.toggle(title, sub, prefs.getBoolean(key, true)) { setOn(key, it) })
+
+    private fun number(card: LinearLayout, key: String, title: String, values: List<Int>, start: Int, label: (Int) -> String = { "$it" }) =
+        pick(card, title, values.map(label), { values.indexOf(prefs.getInt(key, start)) }) { prefs.edit().putInt(key, values[it]).apply() }
+
+    private fun options(key: String, box: LinearLayout) {
+        fun card(title: String) = run { ui.heading(box, title); ui.card(box, 8) }
+        when (key) {
+            "recruit" -> card("Draws").let { flag(it, "recruitAdvanced", "Advanced", "One free draw a day"); flag(it, "recruitStandard", "Standard", "Five free draws a day, one per run") }
+            "train" -> card("Barracks").let { c -> for (n in 1..3) flag(c, "barracks$n", "Barracks $n") }
+            "build" -> card("Options").let {
+                number(it, "maxBuilds", "Buildings per run", (1..5).toList(), 2)
+                flag(it, "seasonSlot", "Use the season slot", "Season buildings are removed when the season ends")
+            }
+            "gather" -> card("Options").let { c ->
+                pick(c, "Resource", resources, { kinds.indexOf(prefs.getString("resource", "AUTO")) }) { prefs.edit().putString("resource", kinds[it]).apply() }
+                number(c, "marches", "Marches", (1..6).toList(), 5)
+            }
+            "donate" -> number(card("Options"), "maxDonations", "Donations per run", listOf(5, 10, 15, 20, 25), 25)
+            "arena" -> number(card("Options"), "arenaFights", "Fights per run", (1..5).toList(), 5)
+            "intel" -> card("Options").let {
+                flag(it, "intelDuel", "Save for the right duel day", "Only when today's alliance duel gives points for it")
+                number(it, "keepStamina", "Stamina to keep", listOf(0, 20, 40, 60, 80, 100), 0) { n -> if (n == 0) "None" else "$n" }
+            }
+            "research" -> sectionsCard(box)
+        }
+    }
+
+    /** Sections in the order they were chosen; the number shows which one goes first. */
+    private fun sectionsCard(box: LinearLayout) {
+        ui.heading(box, "Sections to upgrade")
+        box.addView(ui.text("Tap sections in the order you want. With none chosen, the bot takes any unfinished one. Maxed sections are skipped.", 14f, R.color.ink_soft)
+            .apply { setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0); setLineSpacing(0f, 1.15f) })
+        val card = ui.card(box, 8)
+        fun draw() {
+            card.removeAllViews()
+            val chosen = BotService.sections(this)
+            for (name in Bot.SECTIONS) {
+                val at = chosen.indexOf(name)
+                card.addView(ui.ranked(name, if (at < 0) 0 else at + 1) {
+                    val now = BotService.sections(this)
+                    prefs.edit().putString("sections", (if (name in now) now - name else now + name).joinToString("|")).apply()
+                    draw()
+                })
+            }
+        }
+        draw()
     }
 
     // ---------- settings ----------
@@ -276,17 +419,6 @@ class MainActivity : Activity() {
         val hours = listOf(0, 2, 4, 6, 8, 10, 12)
         pick(ui.card(box, 8), "Repeat", hours.map { if (it == 0) "Run once" else "Every $it hours" },
             { hours.indexOf(prefs.getInt("hours", 0)) }) { prefs.edit().putInt("hours", hours[it]).apply() }
-
-        ui.heading(box, "Intel Post")
-        ui.card(box, 8).addView(ui.toggle("Save for the right duel day", "Only play Intel when today's alliance duel gives points for it",
-            prefs.getBoolean("intelDuel", true)) { prefs.edit().putBoolean("intelDuel", it).apply() })
-
-        ui.heading(box, "Gathering")
-        val g = ui.card(box, 8)
-        val kinds = listOf("AUTO", "FOOD", "WOOD", "METAL", "GAS")
-        pick(g, "Resource", listOf("Lowest one", "Food", "Wood", "Metal", "Gas"),
-            { kinds.indexOf(prefs.getString("resource", "AUTO")) }) { prefs.edit().putString("resource", kinds[it]).apply() }
-        pick(g, "Marches", (1..6).map { "$it" }, { prefs.getInt("marches", 5) - 1 }) { prefs.edit().putInt("marches", it + 1).apply() }
 
         ui.heading(box, "App")
         val a = ui.card(box, 8)

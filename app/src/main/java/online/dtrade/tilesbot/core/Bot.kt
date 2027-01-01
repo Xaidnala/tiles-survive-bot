@@ -33,6 +33,17 @@ data class Settings(
     val maxMarches: Int = 5,
     /** Do Intel only on alliance duel days that give points for it. */
     val intelOnDuelOnly: Boolean = true,
+    /** Stamina that Intel must leave over. */
+    val keepStamina: Int = 0,
+    val recruitAdvanced: Boolean = true,
+    val recruitStandard: Boolean = true,
+    val arenaFights: Int = 5,
+    val maxDonations: Int = 25,
+    val barracks: Set<Int> = setOf(1, 2, 3),
+    val maxBuilds: Int = 2,
+    val seasonSlot: Boolean = true,
+    /** Research sections in order of priority. Empty means any unfinished one. */
+    val sections: List<String> = emptyList(),
 )
 
 /** Ends the run on purpose. */
@@ -46,11 +57,19 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     companion object {
         /** Name to title, in running order. */
         val TASKS = listOf(
-            "vip" to "VIP chests", "recruit" to "Free recruitment", "shop" to "Free shop rewards",
-            "mail" to "Mail", "rally" to "Daily rally", "explore" to "Exploration chest", "arena" to "Arena",
+            "vip" to "VIP chests", "signin" to "Event sign-in", "recruit" to "Free recruitment",
+            "shop" to "Free shop rewards", "mail" to "Mail", "rally" to "Daily rally",
+            "research" to "Research", "train" to "Troop training", "build" to "Building", "explore" to "Exploration chest", "arena" to "Arena",
             "honor" to "Honor Expedition", "intel" to "Intel Post", "crates" to "Alliance crates",
             "donate" to "Alliance donations", "gather" to "Gathering", "quests" to "Quests"
         )
+        /** These spend a lot of resources, so they start switched off. */
+        val OFF_AT_FIRST = setOf("research", "train", "build")
+        /** The sections of the research page, in the game's order. */
+        val SECTIONS = listOf("Development", "Economic", "Heroes", "Troops", "Intel Post", "Alliance Duel",
+            "Special Forces", "Infected Conquest", "Doomsday Express", "Stalwart Power", "Rover Power",
+            "Aeronaut Power", "Might of the Ocean")
+        private val TIME = Regex("\\d\\d:\\d\\d:\\d\\d")
         /** Stock levels that count as "full" when choosing what to gather. */
         val TARGET = mapOf("WOOD" to 200e6, "FOOD" to 200e6, "METAL" to 50e6, "GAS" to 20e6)
     }
@@ -63,6 +82,10 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         for ((name, title) in TASKS) if (name in cfg.on) task(name, title) {
             when (name) {
                 "vip" -> vip()
+                "signin" -> signIn()
+                "research" -> research()
+                "train" -> train()
+                "build" -> build()
                 "recruit" -> recruit()
                 "shop" -> freeShop()
                 "mail" -> mail()
@@ -144,9 +167,12 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     private fun wildButton(s: Screen) = menu(s)["Wilderness"]
 
     private fun tapIcon(name: String, x: IntRange, y: IntRange) {
-        val at = p.icon(name).find(look(), x.first, y.first, x.last, y.last)
-            ?: throw TaskFail("could not see the $name icon")
-        tap(at.first, at.second)
+        for (i in 1..3) { // a speech bubble can cover an icon for a few seconds
+            val at = p.icon(name).find(look(), x.first, y.first, x.last, y.last)
+            if (at != null) { tap(at.first, at.second); return }
+            p.sleep(2500)
+        }
+        throw TaskFail("could not see the $name icon")
     }
 
     /** Handles the screens we recognise. Returns true if it did something. */
@@ -308,7 +334,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         expect("Donation Chances")
         var n = 0
         // The gem Donate button is yellow and the used-up one is grey, so neither can match here.
-        while (n < 25) {
+        while (n < cfg.maxDonations) {
             val b = greenButton(look(), "Donate") ?: break
             tap(b, 500); n++
         }
@@ -335,6 +361,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         tapIcon("recruit", h.width / 2..h.width, h.height / 2..h.height - 90)
         expect("Hero Recruitment")
         for (tab in listOf("Advanced", "Standard")) {
+            if (!(if (tab == "Advanced") cfg.recruitAdvanced else cfg.recruitStandard)) continue
             val s = look()
             val t = s.words.firstOrNull { almost(it.key, canon(tab)) && it.cy > s.height * 85 / 100 } ?: continue
             tap(t, 2200)
@@ -398,6 +425,197 @@ class Bot(private val p: Phone, private val cfg: Settings) {
             ?.let { tap(it.cx, it.cy - 33, 2000); p.log("Opened a free chest"); closeReward() }
     }
 
+    fun signIn() {
+        val h = look()
+        val inset = ((find(h, "VIP", maxY = 170)?.cy ?: 69) - 69).coerceIn(0, 140)
+        val e = h.words.firstOrNull { Vision.same(it.key, canon("Events")) && it.cx > h.width / 2 && it.cy < h.height / 2 }
+            ?: throw TaskFail("no Events button")
+        tap(e.cx, e.cy - 30, 2500)
+        var tab: Word? = null
+        for (i in 1..8) {
+            val s = look()
+            tab = s.words.firstOrNull { Vision.same(it.key, canon("Sign-In")) && it.cy < 110 + inset }
+            if (tab != null) break
+            p.swipe(s.width - 120, 65 + inset, 120, 65 + inset, 500); p.sleep(900)
+        }
+        tap(tab ?: throw TaskFail("no Sign-In page"), 2200)
+        expect("Days Signed")
+        var got = 0
+        // today's square: its red dot sits at the top right corner
+        val s = look()
+        for (y in 470 + inset..s.height - 200 step 20) {
+            val dot = Vision.redDots(s, y, y + 26).firstOrNull() ?: continue
+            tap(dot - 57, y + 75, 2000); closeReward(); got++
+            break
+        }
+        // the 7, 15 and 22 day gifts
+        val t = look()
+        Vision.redDots(t, 258 + inset, 292 + inset).firstOrNull()?.let { tap(it - 45, 318 + inset, 2000); closeReward(); got++ }
+        p.log(if (got > 0) "Collected $got sign-in reward(s)" else "Already signed in today")
+    }
+
+    // ---------- growing the settlement ----------
+
+    /** Opens one of the three lists at the top left of the settlement. */
+    private fun openList(icon: String, title: String): Screen {
+        town()
+        val h = look()
+        tapIcon(icon, 0..h.width / 4, 120..h.height / 2)
+        return expect(title)
+    }
+
+    /** The label under a round button that appears around a building. */
+    private fun roundButton(s: Screen, label: String): Word? =
+        if (menu(s).isNotEmpty()) null else s.words.firstOrNull { it.key == canon(label) }
+
+    fun train() {
+        var started = 0
+        for (n in cfg.barracks.sorted()) {
+            val s = openList("train", "Troop Training")
+            val row = s.words.firstOrNull { Vision.same(it.key, canon("Barracks $n")) || it.key == canon("Barracks$n") }
+            val busy = row == null || s.words.any { it.cy - row.cy in 20..65 && TIME.containsMatchIn(it.text) }
+            // On a busy row the arrow opens the Speedup window, so it is never touched.
+            val free = row != null && s.words.any { it.cy - row.cy in 20..65 && (it.key.startsWith("COMP") || it.key.startsWith(canon("Idle"))) }
+            if (busy || !free) { home(6); continue }
+            tap(s.width / 2 + 234, row!!.cy + 21, 4000)
+            for (i in 1..4) {
+                val b = look()
+                if (has(b, "Troop Capacity")) break
+                if (roundButton(b, "Speedup") != null) break
+                val t = roundButton(b, "Train")
+                if (t != null) tap(t.cx, t.cy - 55, 3000)
+                else tap(b.width / 2 + 8, b.height / 2 - 100, 2500) // collects finished troops, then opens the buttons
+            }
+            if (has(look(), "Troop Capacity")) {
+                val go = greenButton(look(), "Train", exact = true)
+                if (go != null) { tap(go, 2500); started++; p.log("Barracks $n: training started") }
+            }
+            if (!home(8)) throw TaskFail("could not leave the barracks")
+        }
+        p.log(if (started > 0) "Started training in $started barracks" else "All chosen barracks are busy")
+    }
+
+    fun build() {
+        var started = 0
+        for (i in 1..cfg.maxBuilds) {
+            val s = openList("build", "Construction")
+            val idle = s.words.filter { it.key.startsWith(canon("Idle")) }.filter { w ->
+                cfg.seasonSlot || s.words.none { has(it, "Season") && w.cy - it.cy in 20..65 }
+            }.minByOrNull { it.cy }
+            if (idle == null) { if (started == 0) p.log("All builders are busy"); home(6); break }
+            tap(s.width / 2 + 234, idle.cy - 22, 4500) // jumps to the building the game suggests
+            val b = look()
+            val up = roundButton(b, "Upgrade")
+            if (up == null || roundButton(b, "Speedup") != null) { home(8); throw TaskFail("the game suggested no building") }
+            val name = b.words.filter { up.cy - it.cy in 180..320 && it.text.length > 3 }.maxByOrNull { it.r - it.l }?.text ?: "building"
+            tap(up.cx, up.cy - 57, 3000)
+            val go = greenButton(look(), "Upgrade", exact = true)
+            if (go == null) { home(8); throw TaskFail("$name needs more resources or another building first") }
+            tap(go, 3000)
+            started++
+            p.log("Upgrading $name")
+            if (!home(8)) throw TaskFail("could not get back to the settlement")
+        }
+    }
+
+    private fun has(w: Word, label: String) = w.key.contains(canon(label))
+
+    fun research() {
+        for (slot in 1..2) {
+            val s = openList("research", "Research Slots")
+            val idle = s.words.firstOrNull { it.key.startsWith(canon("Idle")) }
+            if (idle == null) {
+                val next = s.words.mapNotNull { Regex("(\\d+d )?\\d\\d:\\d\\d:\\d\\d").find(it.text)?.value }.minWithOrNull(
+                    compareBy({ it.contains("d") }, { it }))
+                p.log("Both labs are busy" + if (next != null) ", next one free in $next" else "")
+                home(6)
+                return
+            }
+            // never press a button that says Speed up
+            if (s.words.any { it.cx > s.width / 2 + 100 && abs(it.cy - idle.cy) < 50 && it.key.contains("SPEED") }) {
+                home(6); throw TaskFail("could not find the free lab's button")
+            }
+            tap(s.width / 2 + 191, idle.cy, 4000)
+            openTechs()
+            if (!startResearch()) { home(10); throw TaskFail("nothing in the chosen sections can be researched now") }
+            if (!home(10)) throw TaskFail("could not leave the research page")
+        }
+    }
+
+    private fun openTechs() {
+        for (i in 1..6) {
+            val s = look()
+            if (has(s, "Settlement Techs")) return
+            val r = roundButton(s, "Research")
+            val lab = s.words.firstOrNull { it.key == "IABI" || it.key == "IAB2" }
+            when {
+                r != null -> tap(r.cx, r.cy - 57, 3500)
+                lab != null -> tap(lab.cx, lab.cy + 12, 3000)
+                menu(s).isEmpty() && techNodes(s).isNotEmpty() -> closeSomething(s) // a section was open
+                else -> tap(s.width / 2 + 8, s.height / 2 - 100, 3000)
+            }
+        }
+        if (!has(look(), "Settlement Techs")) throw TaskFail("could not open the research page")
+    }
+
+    /** The "3/10" labels of a research section, without the two lab slots at the bottom. */
+    private fun techNodes(s: Screen): List<Pair<Word, Pair<Int, Int>>> = s.words.mapNotNull { w ->
+        if (w.cy > s.height - 150) return@mapNotNull null
+        Regex("^(\\d{1,2})/(\\d{1,2})$").find(w.text.trim())?.let { w to (it.groupValues[1].toInt() to it.groupValues[2].toInt()) }
+    }
+
+    private fun startResearch(): Boolean {
+        val wanted = cfg.sections.ifEmpty { SECTIONS }
+        for (section in wanted) {
+            // start every search from the top of the page
+            for (i in 1..2) { val s = look(); p.swipe(s.width / 2, s.height * 35 / 100, s.width / 2, s.height * 80 / 100, 400); p.sleep(900) }
+            var card: Word? = null
+            for (i in 1..4) {
+                val s = look()
+                if (!has(s, "Settlement Techs")) throw TaskFail("lost the research page")
+                val w = s.words.firstOrNull { Vision.same(it.key, canon(section)) && it.cy in 180..s.height - 140 }
+                if (w != null) {
+                    val maxed = s.words.any { Vision.same(it.key, canon("Maxed")) && w.cy - it.cy in 25..75 && abs(it.cx - w.cx) < 70 }
+                    if (maxed) { if (cfg.sections.isNotEmpty()) p.log("$section is already maxed") } else card = w
+                    break
+                }
+                p.swipe(s.width / 2, s.height * 75 / 100, s.width / 2, s.height * 35 / 100, 900); p.sleep(1300)
+            }
+            val c = card ?: continue
+            tap(c.cx, c.cy - 110, 3000)
+            if (researchIn(section)) return true
+            closeSomething(look()) // back to the sections
+            p.sleep(800)
+        }
+        return false
+    }
+
+    private fun researchIn(section: String): Boolean {
+        for (part in 1..3) {
+            val s = look()
+            val open = techNodes(s).filter { (w, n) ->
+                n.first < n.second && (Vision.isTeal(s, w.cx - 50, w.cy - 70) || Vision.isTeal(s, w.cx + 50, w.cy - 70)) &&
+                    s.words.none { it.cy - w.cy in 15..50 && abs(it.cx - w.cx) < 90 && TIME.containsMatchIn(it.text) }
+            }.sortedBy { it.first.cy }
+            for ((w, _) in open.take(5)) {
+                tap(w.cx, w.cy - 65, 2300)
+                val d = look()
+                val go = greenButton(d, "Research", exact = true)
+                if (go != null) {
+                    val name = d.words.filter { it.cy < go.cy - 500 }.maxByOrNull { it.b - it.t }?.text ?: "a tech"
+                    tap(go, 2500)
+                    p.log("$section: researching $name")
+                    return true
+                }
+                if (techNodes(d).none { it.first.text == w.text }) closeSomething(d)
+            }
+            // the page opens at the newest techs; older unfinished ones are above
+            p.swipe(s.width / 2, s.height * 35 / 100, s.width / 2, s.height * 75 / 100, 800); p.sleep(1300)
+        }
+        p.log("$section: nothing available now")
+        return false
+    }
+
     // ---------- fights ----------
 
     private fun openExploration(): Screen {
@@ -436,7 +654,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         val s = openExploration()
         tap(mode(s, "Arena") ?: throw TaskFail("no Arena button"), 3500)
         var fights = 0
-        while (fights < 5) {
+        while (fights < cfg.arenaFights) {
             var list = look()
             if (!has(list, "Challenge List")) {
                 val b = greenButton(list, "Challenge", exact = true) ?: break
@@ -540,8 +758,9 @@ class Bot(private val p: Phone, private val cfg: Settings) {
             val stamina = s.words.filter { it.cy < 70 && it.cx > s.width / 2 + 180 }
                 .firstNotNullOfOrNull { it.text.trim().toIntOrNull() }
             // Without enough stamina the game offers to buy some, so do not even open that.
-            if (cost == null || stamina == null || cost > stamina) {
-                p.log("Intel stopped: needs ${cost ?: "?"} stamina, has ${stamina ?: "?"}")
+            if (cost == null || stamina == null || cost > stamina - cfg.keepStamina) {
+                p.log("Intel stopped: needs ${cost ?: "?"} stamina, has ${stamina ?: "?"}" +
+                    if (cfg.keepStamina > 0) ", keeping ${cfg.keepStamina}" else "")
                 break
             }
             tap(quick, 3500)

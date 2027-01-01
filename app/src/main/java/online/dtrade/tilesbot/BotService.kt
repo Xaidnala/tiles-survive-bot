@@ -23,6 +23,8 @@ import java.util.Locale
 class BotService : Service() {
     companion object {
         const val STOP = "stop"
+        /** Runs just this one task, once. */
+        const val ONLY = "only"
         private const val CHANNEL = "bot"
         @Volatile var status = "Stopped"
             private set
@@ -31,17 +33,28 @@ class BotService : Service() {
 
         fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+        fun isOn(c: Context, task: String) = prefs(c).getBoolean(task, task !in Bot.OFF_AT_FIRST)
+
+        fun sections(c: Context): List<String> =
+            prefs(c).getString("sections", "").orEmpty().split('|').filter { it in Bot.SECTIONS }
+
         fun settings(c: Context) = prefs(c).run {
             Settings(
-                on = Bot.TASKS.map { it.first }.filter { getBoolean(it, true) }.toSet(),
+                on = Bot.TASKS.map { it.first }.filter { isOn(c, it) }.toSet(),
                 resource = getString("resource", "AUTO")!!, maxMarches = getInt("marches", 5),
-                intelOnDuelOnly = getBoolean("intelDuel", true)
+                intelOnDuelOnly = getBoolean("intelDuel", true), keepStamina = getInt("keepStamina", 0),
+                recruitAdvanced = getBoolean("recruitAdvanced", true), recruitStandard = getBoolean("recruitStandard", true),
+                arenaFights = getInt("arenaFights", 5), maxDonations = getInt("maxDonations", 25),
+                barracks = (1..3).filter { getBoolean("barracks$it", true) }.toSet(),
+                maxBuilds = getInt("maxBuilds", 2), seasonSlot = getBoolean("seasonSlot", true),
+                sections = sections(c)
             )
         }
     }
 
     @Volatile private var stop = false
     private var worker: Thread? = null
+    private var only: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -58,6 +71,7 @@ class BotService : Service() {
         if (worker == null) {
             stop = false
             active = true
+            only = intent?.getStringExtra(ONLY)
             worker = Thread({ loop() }, "bot").apply { start() }
         }
         return START_NOT_STICKY
@@ -72,7 +86,7 @@ class BotService : Service() {
                 show("Playing")
                 val keepOn = oneRun()
                 val hours = prefs(this).getInt("hours", 0)
-                if (!keepOn || stop || hours == 0) break
+                if (!keepOn || stop || hours == 0 || only != null) break
                 val next = System.currentTimeMillis() + hours * 3_600_000L
                 show("Next run " + SimpleDateFormat("HH:mm", Locale.US).format(Date(next)))
                 while (!stop && System.currentTimeMillis() < next) Thread.sleep(2000)
@@ -98,7 +112,7 @@ class BotService : Service() {
                 .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "tilesbot:screen")
             screen.acquire(60 * 60_000L)
             try {
-                val cfg = settings(this)
+                val cfg = settings(this).let { s -> only?.let { s.copy(on = setOf(it)) } ?: s }
                 RunState.begin(Bot.TASKS.map { it.first }.filter { it in cfg.on })
                 AndroidPhone { stop }.use { Bot(it, cfg).run() }
             } finally { if (screen.isHeld) screen.release() }

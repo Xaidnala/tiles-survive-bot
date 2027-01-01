@@ -100,6 +100,12 @@ object Vision {
         return out
     }
 
+    /** The edge of an unlocked tech. Locked ones are grey. */
+    fun isTeal(s: Screen, x: Int, y: Int): Boolean {
+        val c = ch(s, x, y) ?: return false
+        return c[2] - c[0] > 60 && c[1] - c[0] > 50
+    }
+
     /** The cream colour of an opened shop tab. */
     fun isOpenTab(s: Screen, x: Int, y: Int): Boolean {
         val c = ch(s, x, y) ?: return false

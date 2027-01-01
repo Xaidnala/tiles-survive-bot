@@ -38,6 +38,16 @@ class ScreensTest {
             File("build/screens").mkdirs()
             File("build/screens/$name-$tab.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
             checkTouchSizes(root)
+            if (tab == "Tasks") for (task in listOf("Research", "Intel Post", "Building")) {
+                val v = ArrayList<View>()
+                root.findViewsWithText(v, task, View.FIND_VIEWS_WITH_TEXT)
+                v.first { it.tag == "text" && (it as android.widget.TextView).text.startsWith(task) }.performClick()
+                ShadowLooper.idleMainLooper(400, java.util.concurrent.TimeUnit.MILLISECONDS)
+                root.draw(Canvas(b))
+                File("build/screens/$name-$tab-${task.take(5)}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+                checkTouchSizes(root)
+                @Suppress("DEPRECATION") a.onBackPressed()
+            }
         }
     }
 
@@ -51,11 +61,12 @@ class ScreensTest {
 
     private fun sampleRun() {
         TouchService.pretendReady = true
-        BotService.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("shop", false).apply()
+        BotService.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("shop", false)
+            .putBoolean("research", true).putString("sections", "Stalwart Power|Might of the Ocean|Rover Power").apply()
         RunState.begin(Bot.TASKS.map { it.first })
         for ((i, t) in Bot.TASKS.withIndex()) RunState.set(t.first, when (i) {
-            2, 6 -> TaskState.SKIPPED; in 0..8 -> TaskState.DONE; 9 -> TaskState.RUNNING; else -> TaskState.WAITING
-        }, when (i) { 2 -> "could not see the gem chest"; 6 -> "could not read the arena attempts"; 8 -> "Duel today counts Intel missions +93750"; else -> "" })
+            2, 6 -> TaskState.SKIPPED; in 0..11 -> TaskState.DONE; 12 -> TaskState.RUNNING; else -> TaskState.WAITING
+        }, when (i) { 2 -> "could not see the gem chest"; 6 -> "All builders are busy"; 7 -> "Stalwart Power: researching SYLVAN WARD II"; else -> "" })
         BotLog.add("Run started"); BotLog.add("VIP chests: done")
         BotLog.add("Free shop rewards: skipped - could not see the gem chest")
     }
