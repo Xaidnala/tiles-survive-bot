@@ -32,7 +32,7 @@ fun splitLine(parts: List<Word>): List<Word> {
     val out = ArrayList<Word>()
     for (w in parts.sortedBy { it.l }) {
         val p = out.lastOrNull()
-        if (p != null && w.l - p.r < maxOf(w.b - w.t, p.b - p.t))
+        if (p != null && w.l - p.r < 0.6f * maxOf(w.b - w.t, p.b - p.t))
             out[out.size - 1] = Word(p.text + " " + w.text, p.l, minOf(p.t, w.t), w.r, maxOf(p.b, w.b))
         else out.add(w)
     }
@@ -76,13 +76,35 @@ object Vision {
     fun greenButton(s: Screen, label: String, exact: Boolean = false, minY: Int = 0): Word? {
         val k = canon(label)
         return s.words.firstOrNull { w ->
-            w.cy >= minY && (if (exact) w.key == k else w.key.contains(k)) && isGreenAround(s, w) && noPrice(s, w)
+            w.cy >= minY && (if (exact) same(w.key, k) else w.key.contains(k) || same(w.key, k)) && isGreenAround(s, w) && noPrice(s, w)
         }
     }
 
     /** No amount of real money close to this text. */
     fun noPrice(s: Screen, w: Word) =
         s.words.none { money.containsMatchIn(it.text) && abs(it.cx - w.cx) < 180 && abs(it.cy - w.cy) < 60 }
+
+    /** The same label, allowing one misread letter in longer words ("Grates" for "Crates"). */
+    fun same(a: String, b: String) = if (b.length >= 5) almost(a, b) else a == b
+
+    /** X positions of the small red dots in a horizontal band. */
+    fun redDots(s: Screen, y0: Int, y1: Int): List<Int> {
+        val out = ArrayList<Int>()
+        var first = -1; var last = -100
+        fun close() { if (first >= 0 && last - first in 6..27) out.add((first + last) / 2); first = -1 }
+        for (x in 0 until s.width step 3) {
+            val red = (y0..y1 step 3).any { y -> ch(s, x, y)?.let { it[0] > 205 && it[1] < 90 && it[2] < 70 } ?: false }
+            if (red) { if (x - last > 6) { close(); first = x }; last = x }
+        }
+        close()
+        return out
+    }
+
+    /** The cream colour of an opened shop tab. */
+    fun isOpenTab(s: Screen, x: Int, y: Int): Boolean {
+        val c = ch(s, x, y) ?: return false
+        return c[0] > 225 && c[1] > 205 && c[2] > 170
+    }
 
     /** The game's red "something to collect" dot inside the area. */
     fun redDot(s: Screen, x0: Int, y0: Int, x1: Int, y1: Int): Boolean {

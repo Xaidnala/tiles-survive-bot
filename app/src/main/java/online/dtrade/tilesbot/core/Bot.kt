@@ -114,10 +114,19 @@ class Bot(private val p: Phone, private val cfg: Settings) {
      * "Alliance" or "Settlement", so a label only counts when it is the whole text and in the
      * same row as the other menu labels.
      */
-    private fun menu(s: Screen): Map<String, Word> {
+    internal fun menu(s: Screen): Map<String, Word> {
         val names = listOf("Exploration", "Heroes", "Alliance", "Store", "Backpack", "Settlement", "Wilderness")
-        val found = s.words.filter { it.cy > s.height * 85 / 100 }
-            .mapNotNull { w -> names.firstOrNull { almost(canon(it), w.key) }?.let { it to w } }
+        val found = s.words.filter { it.cy > s.height * 85 / 100 }.flatMap { w ->
+            val one = names.firstOrNull { almost(canon(it), w.key) }
+            if (one != null) return@flatMap listOf(one to w)
+            // Neighbouring labels are sometimes read as one text: "Backpack Wilderness----"
+            val inside = names.filter { w.key.contains(canon(it)) }
+            if (inside.size < 2 || inside.sumOf { canon(it).length } < w.key.length - 2) return@flatMap emptyList()
+            inside.map { n ->
+                val k = canon(n); val i = w.key.indexOf(k); val px = (w.r - w.l).toFloat() / w.key.length
+                n to Word(n, (w.l + i * px).toInt(), w.t, (w.l + (i + k.length) * px).toInt(), w.b)
+            }
+        }
         val row = found.map { (_, w) -> found.filter { abs(it.second.cy - w.cy) <= 14 } }
             .maxWithOrNull(compareBy({ r -> r.map { it.first }.distinct().size }, { r -> r.first().second.cy }))
             ?: return emptyMap()
@@ -240,8 +249,16 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         val h = look()
         tapIcon("quests", 0..h.width / 3, h.height / 2..h.height - 90)
         val s = expect("Daily")
-        claimAll()
-        (lowest(look(), "Growth") ?: lowest(s, "Growth"))?.let { tap(it, 1500); claimAll() }
+        // the page opens on whichever tab was used last, so open all three
+        for (name in listOf("Season", "Growth", "Daily")) {
+            val t = lowest(look(), name) ?: lowest(s, name) ?: continue
+            tap(t, 1500)
+            claimAll()
+            for (i in 1..12) { // some finished tasks stay behind with their own button
+                val b = greenButton(look(), "Claim", exact = true) ?: break
+                tap(b, 1500); p.log("Claimed a $name task"); closeReward()
+            }
+        }
         home(6)
     }
 
@@ -261,7 +278,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         tap(nav.cx, nav.cy - 24, 2500)
         val s = expect("Rankings")
         // the notice board above the tiles is free text, so take the lowest match
-        val w = s.words.filter { it.key.contains(canon(tile)) && it.cy > 300 && it.text.length < tile.length + 5 }
+        val w = s.words.filter { Vision.same(it.key, canon(tile)) && it.cy > 300 }
             .maxByOrNull { it.cy } ?: throw TaskFail("no $tile button")
         tap(w, 2200)
         expect(title)
@@ -344,20 +361,41 @@ class Bot(private val p: Phone, private val cfg: Settings) {
             .maxByOrNull { it.cy } ?: throw TaskFail("could not see the gem chest")
         tap(gems, 2500)
         expect("In-App Purchase")
-        for (tab in 1..6) {
-            for (i in 1..3) {
-                val c = greenButton(look(), "Collect") ?: break
-                tap(c, 2500); p.log("Collected a pass reward"); closeReward()
+        // Everything at the top sits lower on phones with a camera cut-out.
+        val inset = (gems.cy - 104).coerceIn(0, 140)
+        collectHere(inset)
+        // A tab with something free has a red dot, so the sale-only tabs are never opened.
+        for (i in 1..2) { p.swipe(150, 65 + inset, look().width - 120, 65 + inset, 500); p.sleep(900) }
+        var opened = 0
+        for (part in 1..6) {
+            val tried = HashSet<Int>()
+            while (opened < 10) {
+                val s = look()
+                val dot = Vision.redDots(s, 8 + inset, 34 + inset).firstOrNull { x ->
+                    x in 130..s.width - 85 && tried.none { abs(it - x) < 20 } && !Vision.isOpenTab(s, x - 155, 30 + inset)
+                } ?: break
+                tried.add(dot); opened++
+                tap(dot - 85, 65 + inset, 2000)
+                collectHere(inset)
             }
-            val s = look()
-            // the tab right of the open one; its label is the highest text there
-            val next = s.words.filter { it.cx - s.width / 2 in 90..250 && it.cy < s.height / 4 }.minByOrNull { it.cy }
-            val tabY = next?.cy ?: 80
-            s.words.firstOrNull { it.key == "FREE" && it.cy - tabY in 120..400 && Vision.noPrice(s, it) }
-                ?.let { tap(it.cx, it.cy - 33, 2000); p.log("Opened a free chest"); closeReward() }
-            tap(s.width / 2 + 165, tabY, 1800)
-            if (!has(look(), "In-App Purchase")) break
+            val before = look().words.filter { it.cy in 50 + inset..100 + inset }.map { it.key }
+            p.swipe(look().width - 120, 65 + inset, 200, 65 + inset, 500); p.sleep(900)
+            val after = look()
+            if (after.words.filter { it.cy in 50 + inset..100 + inset }.map { it.key } == before) break
         }
+        if (opened == 0) p.log("No free tabs in the shop")
+        home(6)
+    }
+
+    /** Takes what is free on the open shop page. */
+    private fun collectHere(inset: Int) {
+        for (i in 1..3) {
+            val c = greenButton(look(), "Collect") ?: break
+            tap(c, 2500); p.log("Collected a pass reward"); closeReward()
+        }
+        val s = look()
+        s.words.firstOrNull { it.key == "FREE" && it.cy - inset in 200..480 && Vision.noPrice(s, it) }
+            ?.let { tap(it.cx, it.cy - 33, 2000); p.log("Opened a free chest"); closeReward() }
     }
 
     // ---------- fights ----------
@@ -369,7 +407,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     }
 
     private fun mode(s: Screen, label: String): Word? =
-        s.words.filter { it.key == canon(label) && it.cy > s.height * 90 / 100 }.minByOrNull { it.cx }
+        s.words.filter { Vision.same(it.key, canon(label)) && it.cy > s.height * 90 / 100 }.minByOrNull { it.cx }
 
     fun explore() {
         val s = openExploration()
@@ -410,7 +448,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
                 .firstNotNullOfOrNull { Regex("(\\d)\\s*/\\s*5").find(it.text) }?.groupValues?.get(1)?.toInt()
                 ?: throw TaskFail("could not read the arena attempts")
             if (left == 0) break
-            val buttons = list.words.filter { it.key == canon("Challenge") && it.cx > list.width / 2 }
+            val buttons = list.words.filter { Vision.same(it.key, canon("Challenge")) && it.cx > list.width / 2 }
             val rows = buttons.mapNotNull { b ->
                 list.words.filter { abs(it.cy - 25 - b.cy) < 22 && it.cx < b.l - 40 }
                     .mapNotNull { w -> Regex("[0-9.,]+\\s*[KMB]").find(w.text)?.let { Vision.amount(it.value.replace(" ", "")) } }
@@ -429,7 +467,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
 
     fun honor() {
         val s = openExploration()
-        val b = s.words.filter { it.key == "EXPEDITION" && it.cy > s.height * 90 / 100 }.minByOrNull { it.cy }
+        val b = s.words.filter { Vision.same(it.key, canon("Expedition")) && it.cy > s.height * 90 / 100 }.minByOrNull { it.cy }
             ?: throw TaskFail("no Honor Expedition button")
         tap(b, 4000)
         for (city in 1..4) {
@@ -613,7 +651,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         for (i in 1..3) {
             val s = look()
             label = s.words.firstOrNull {
-                it.key == canon(res) && base.cy - it.cy in 200..310 && it.cx in 40..s.width - 30
+                Vision.same(it.key, canon(res)) && base.cy - it.cy in 200..310 && it.cx in 40..s.width - 30
             }
             if (label != null) break
             p.swipe(s.width - 120, base.cy - 290, s.width - 470, base.cy - 290, 500); p.sleep(1000)
