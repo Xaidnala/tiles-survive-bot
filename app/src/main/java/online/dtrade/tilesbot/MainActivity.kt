@@ -298,7 +298,7 @@ class MainActivity : Activity() {
             "train" -> (1..3).filter { prefs.getBoolean("barracks$it", true) }
                 .let { if (it.isEmpty()) "No barracks chosen" else if (it.size == 3) "All barracks" else "Barracks " + it.joinToString(" and ") }
             "build" -> n("maxBuilds", 2).let { if (it == 1) "1 building per run" else "Up to $it buildings per run" }
-            "gather" -> resources[kinds.indexOf(prefs.getString("resource", "AUTO")).coerceAtLeast(0)] + ", ${n("marches", 5)} marches"
+            "gather" -> kindNames[kinds.indexOf(prefs.getString("resource", "AUTO")).coerceAtLeast(0)] + ", ${n("marches", 5)} marches"
             "donate" -> "Up to ${n("maxDonations", 25)} donations"
             "arena" -> n("arenaFights", 5).let { if (it == 1) "1 free fight" else "Up to $it free fights" }
             "intel" -> if (prefs.getBoolean("intelDuel", true)) "Only on duel days that count it" else "Every run"
@@ -307,7 +307,7 @@ class MainActivity : Activity() {
     }
 
     private val kinds = listOf("AUTO", "FOOD", "WOOD", "METAL", "GAS")
-    private val resources = listOf("Lowest resource", "Food", "Wood", "Metal", "Gas")
+    private val kindNames = listOf("Lowest resource", "Food", "Wood", "Metal", "Gas")
     private var openTask: String? = null
 
     private fun openTask(t: Task, animate: Boolean = true) {
@@ -370,7 +370,7 @@ class MainActivity : Activity() {
                 flag(it, "seasonSlot", "Use the season slot", "Season buildings are removed when the season ends")
             }
             "gather" -> card("Options").let { c ->
-                pick(c, "Resource", resources, { kinds.indexOf(prefs.getString("resource", "AUTO")) }) { prefs.edit().putString("resource", kinds[it]).apply() }
+                pick(c, "Resource", kindNames, { kinds.indexOf(prefs.getString("resource", "AUTO")) }) { prefs.edit().putString("resource", kinds[it]).apply() }
                 number(c, "marches", "Marches", (1..6).toList(), 5)
             }
             "donate" -> number(card("Options"), "maxDonations", "Donations per run", listOf(5, 10, 15, 20, 25), 25)
