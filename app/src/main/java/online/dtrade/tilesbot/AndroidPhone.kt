@@ -13,6 +13,7 @@ import online.dtrade.tilesbot.core.BotStop
 import online.dtrade.tilesbot.core.Icon
 import online.dtrade.tilesbot.core.Phone
 import online.dtrade.tilesbot.core.Screen
+import online.dtrade.tilesbot.core.TaskState
 import online.dtrade.tilesbot.core.Word
 import online.dtrade.tilesbot.core.splitLine
 import java.io.File
@@ -93,7 +94,8 @@ class AndroidPhone(private val stop: () -> Boolean) : Phone, AutoCloseable {
     }
 
     override fun gameInFront() = service().frontApp() == GAME
-    override fun log(msg: String) = BotLog.add(msg)
+    override fun log(msg: String) { BotLog.add(msg); RunState.note(msg) }
+    override fun progress(task: String, state: TaskState, note: String) = RunState.set(task, state, note)
     override fun stopRequested() = stop()
 
     override fun saveShot(tag: String) {

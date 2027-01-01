@@ -1,0 +1,111 @@
+package online.dtrade.tilesbot
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Switch
+import android.widget.TextView
+
+/**
+ * The app's building blocks. Sizes: 4dp grid, cards 20dp round with 20dp inside, controls 12dp round,
+ * text 24/16/14/12sp. Depth comes from surface colour only. Times: 150ms feedback, 250ms travel.
+ */
+class Ui(private val c: Context) {
+    companion object {
+        /** Fast start, soft landing. */
+        val TRAVEL = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    }
+
+    fun dp(v: Int) = (v * c.resources.displayMetrics.density).toInt()
+    fun color(id: Int) = c.getColor(id)
+    val medium: Typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+
+    fun column() = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+
+    fun round(fill: Int, radius: Int) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat() }
+
+    fun text(s: CharSequence, size: Float, colorId: Int = R.color.ink, strong: Boolean = false) = TextView(c).apply {
+        text = s; textSize = size; setTextColor(color(colorId))
+        if (strong) typeface = medium
+    }
+
+    fun card(parent: LinearLayout, top: Int = 12): LinearLayout = column().also {
+        it.background = round(color(R.color.card), 20)
+        it.setPadding(dp(20), dp(8), dp(20), dp(8))
+        parent.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) })
+    }
+
+    fun heading(parent: LinearLayout, s: String) = parent.addView(
+        text(s, 14f, R.color.ink_soft, true).apply { isAccessibilityHeading = true },
+        LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(28); marginStart = dp(20) })
+
+    private fun pressable(v: View) {
+        v.setOnTouchListener { _, e ->
+            val to = when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> 0.96f
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 1f
+                else -> return@setOnTouchListener false
+            }
+            if (v.isEnabled) v.animate().scaleX(to).scaleY(to).setDuration(150).setInterpolator(DecelerateInterpolator()).start()
+            false
+        }
+    }
+
+    fun button(s: String, primary: Boolean, go: () -> Unit) = Button(c).apply {
+        text = s; isAllCaps = false; textSize = 16f; typeface = medium
+        stateListAnimator = null; minHeight = dp(if (primary) 56 else 48)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        setTextColor(color(if (primary) R.color.on_leaf else R.color.ink))
+        val shape = round(color(if (primary) R.color.leaf else R.color.ground), 12)
+        background = RippleDrawable(ColorStateList.valueOf(0x33888888), shape, null)
+        pressable(this)
+        setOnClickListener { go() }
+    }
+
+    fun twoLines(title: String, sub: String): CharSequence {
+        if (sub.isEmpty()) return title
+        val t = SpannableStringBuilder(title).append('\n')
+        val at = t.length
+        t.append(sub)
+        t.setSpan(ForegroundColorSpan(color(R.color.ink_soft)), at, t.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        t.setSpan(RelativeSizeSpan(0.875f), at, t.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return t
+    }
+
+    fun toggle(title: String, sub: String, on: Boolean, change: (Boolean) -> Unit) = Switch(c).apply {
+        text = twoLines(title, sub); textSize = 16f; setTextColor(color(R.color.ink))
+        setLineSpacing(0f, 1.1f)
+        minHeight = dp(64); setPadding(0, dp(10), 0, dp(10)); switchPadding = dp(16)
+        thumbTintList = c.getColorStateList(R.color.switch_thumb)
+        trackTintList = c.getColorStateList(R.color.switch_track)
+        isChecked = on
+        setOnCheckedChangeListener { _, v -> change(v) }
+    }
+
+    /** A setting that opens a list. The chevron and the value show that it can be tapped. */
+    fun choice(title: String, value: String, go: (TextView) -> Unit) = LinearLayout(c).apply {
+        gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(64)
+        background = RippleDrawable(ColorStateList.valueOf(0x33888888), null, round(-1, 12))
+        addView(text(title, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val v = text(value, 16f, R.color.leaf, true).apply { gravity = Gravity.END }
+        addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(16) })
+        addView(text("›", 20f, R.color.ink_soft).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+            LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) })
+        setOnClickListener { go(v) }
+    }
+}

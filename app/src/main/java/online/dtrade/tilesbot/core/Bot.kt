@@ -5,6 +5,8 @@ import online.dtrade.tilesbot.core.Vision.greenButton
 import online.dtrade.tilesbot.core.Vision.has
 import kotlin.math.abs
 
+enum class TaskState { WAITING, RUNNING, DONE, SKIPPED }
+
 interface Phone {
     fun look(): Screen
     fun tap(x: Int, y: Int)
@@ -17,6 +19,8 @@ interface Phone {
     /** Keep a picture of the current screen so a problem can be looked at later. */
     fun saveShot(tag: String)
     fun stopRequested(): Boolean
+    /** Tells the app how far the run is. */
+    fun progress(task: String, state: TaskState, note: String = "") {}
     /** mail, quests, search, back, close */
     fun icon(name: String): Icon
 }
@@ -56,7 +60,7 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         start()
         // The rally goes early so its march is home again before gathering starts; quests go last
         // because the other tasks finish them.
-        for ((name, title) in TASKS) if (name in cfg.on) task(title) {
+        for ((name, title) in TASKS) if (name in cfg.on) task(name, title) {
             when (name) {
                 "vip" -> vip()
                 "recruit" -> recruit()
@@ -76,12 +80,15 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         p.log("Run finished")
     }
 
-    private fun task(name: String, body: () -> Unit) {
+    private fun task(key: String, name: String, body: () -> Unit) {
+        p.progress(key, TaskState.RUNNING)
         try {
             if (!home(12)) throw TaskFail("could not reach the main screen")
             body()
+            p.progress(key, TaskState.DONE)
             p.log("$name: done")
         } catch (e: TaskFail) {
+            p.progress(key, TaskState.SKIPPED, e.message.orEmpty())
             p.log("$name: skipped - ${e.message}")
             p.saveShot(name)
         }

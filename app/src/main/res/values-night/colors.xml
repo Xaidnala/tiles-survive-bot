@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#10191C</color>
+    <color name="card">#18252A</color>
+    <color name="ink">#EAF1EE</color>
+    <color name="ink_soft">#A9BAB8</color>
+    <color name="leaf">#7BD64B</color>
+    <color name="on_leaf">#10240A</color>
+    <color name="leaf_wash">#24402A</color>
+    <color name="amber">#F2B441</color>
+    <color name="ember">#F0806A</color>
+    <color name="line">#1FFFFFFF</color>
+    <color name="tile_done">#7BD64B</color>
+    <color name="tile_wait">#2F434B</color>
+    <color name="tile_skip">#E0A43C</color>
+    <color name="tile_mark">#10191C</color>
+</resources>

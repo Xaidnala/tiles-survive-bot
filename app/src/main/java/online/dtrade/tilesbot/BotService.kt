@@ -98,14 +98,16 @@ class BotService : Service() {
                 .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "tilesbot:screen")
             screen.acquire(60 * 60_000L)
             try {
-                AndroidPhone { stop }.use { Bot(it, settings(this)).run() }
+                val cfg = settings(this)
+                RunState.begin(Bot.TASKS.map { it.first }.filter { it in cfg.on })
+                AndroidPhone { stop }.use { Bot(it, cfg).run() }
             } finally { if (screen.isHeld) screen.release() }
             touch.goHome()
         } catch (e: BotStop) {
             BotLog.add(e.message ?: "Stopped")
         } catch (e: Exception) {
             BotLog.add("Error: ${e.javaClass.simpleName} ${e.message}")
-        }
+        } finally { RunState.end(this) }
         return true
     }
 

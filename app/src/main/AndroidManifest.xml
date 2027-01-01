@@ -13,7 +13,7 @@
         android:allowBackup="false"
         android:label="Tiles Bot"
         android:icon="@drawable/ic_app"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/App">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

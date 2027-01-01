@@ -17,6 +17,9 @@ import java.util.concurrent.TimeUnit
 /** Screenshots and touches. All methods block; call them from the bot thread. */
 class TouchService : AccessibilityService() {
     companion object {
+        /** Set by the screenshot test only. */
+        internal var pretendReady = false
+        val ready get() = instance != null || pretendReady
         @Volatile var instance: TouchService? = null
             private set
     }
