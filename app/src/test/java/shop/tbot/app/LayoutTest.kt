@@ -1,6 +1,6 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
-import online.dtrade.tilesbot.core.Layout
+import shop.tbot.app.core.Layout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

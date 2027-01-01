@@ -1,8 +1,8 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.content.Context
-import online.dtrade.tilesbot.core.Bot
-import online.dtrade.tilesbot.core.TaskState
+import shop.tbot.app.core.Bot
+import shop.tbot.app.core.TaskState
 
 /** What the current or last run did, task by task. Shown on the home page and kept after a restart. */
 object RunState {
@@ -18,7 +18,9 @@ object RunState {
     @Synchronized fun all() = items
     @Synchronized fun current() = items.firstOrNull { it.state == TaskState.RUNNING }?.let { title(it.key) }
 
-    @Synchronized fun begin(keys: List<String>) { items = keys.map { Item(it, TaskState.WAITING, "") }; version++ }
+    private var started = 0L
+
+    @Synchronized fun begin(keys: List<String>) { started = System.currentTimeMillis(); items = keys.map { Item(it, TaskState.WAITING, "") }; version++ }
 
     @Synchronized fun set(key: String, state: TaskState, note: String) {
         items = items.map { if (it.key == key) it.copy(state = state, note = note.ifEmpty { it.note }) else it }
@@ -39,6 +41,7 @@ object RunState {
         version++
         BotService.prefs(c).edit().putString("lastRun",
             items.joinToString("\n") { "${it.key}\t${it.state}\t${it.note.replace('\n', ' ').replace('\t', ' ')}" }).apply()
+        if (items.isNotEmpty() && started > 0) { Account.addRun(c.applicationContext, started, items); started = 0 }
     }
 
     @Synchronized fun load(c: Context) {

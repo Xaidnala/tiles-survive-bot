@@ -20,6 +20,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
+      - name: Test the server
+        run: python3 server/test_server.py
       - name: Test and build
         run: gradle :app:testReleaseUnitTest :app:assembleRelease --no-daemon --stacktrace
       - name: Save page pictures to the previews branch
@@ -37,3 +39,11 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk "TilesBot-$VERSION_NAME.apk"
           gh release create "v$VERSION_NAME" "TilesBot-$VERSION_NAME.apk" --title "Tiles Bot $VERSION_NAME" --notes "Install this APK on the phone."
+      - name: Send the app to the server
+        if: github.ref == 'refs/heads/main'
+        env:
+          KEY: ${{ secrets.SERVER_UPLOAD_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "SERVER_UPLOAD_KEY is not set, skipped"; exit 0; fi
+          curl --fail-with-body -sS --retry 3 -T "TilesBot-$VERSION_NAME.apk" -H "Authorization: Bearer $KEY" \
+            -H "X-Version: $VERSION_NAME" https://t-bot.shop/api/app/upload

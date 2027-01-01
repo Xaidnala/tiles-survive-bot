@@ -1,4 +1,4 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,9 +12,9 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import online.dtrade.tilesbot.core.Bot
-import online.dtrade.tilesbot.core.BotStop
-import online.dtrade.tilesbot.core.Settings
+import shop.tbot.app.core.Bot
+import shop.tbot.app.core.BotStop
+import shop.tbot.app.core.Settings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

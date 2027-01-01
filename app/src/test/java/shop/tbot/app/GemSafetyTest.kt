@@ -1,8 +1,8 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
-import online.dtrade.tilesbot.core.Screen
-import online.dtrade.tilesbot.core.Vision
-import online.dtrade.tilesbot.core.Word
+import shop.tbot.app.core.Screen
+import shop.tbot.app.core.Vision
+import shop.tbot.app.core.Word
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

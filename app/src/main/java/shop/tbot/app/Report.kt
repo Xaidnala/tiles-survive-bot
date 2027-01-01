@@ -1,4 +1,4 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.content.Context
 import android.os.Build

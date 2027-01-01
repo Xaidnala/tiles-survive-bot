@@ -24,14 +24,21 @@ every page in light, dark and large text and fails when something is smaller tha
 
 ## Updates and problems
 
-- **Check for updates** installs the newest release of this repo. While the repo is private the app asks once for a
-  fine-grained GitHub token (this repo only, Contents: Read-only). A public repo needs no token.
+- **Check for updates** gets the newest version from the account server. GitHub sends each build there.
 - **Share problem report** makes a zip of the log and a picture of every tap in the last run.
 
 ## Task pages
 
 Tap a task for its own page: what it does, its options, and **Run only this now**. Research, Troop training and
 Building use resources and start switched off. For Research you choose sections in order of priority.
+
+## Accounts and server
+
+The app needs an account on https://t-bot.shop (`server/`). People sign up in the app and an admin approves them at
+`/admin`. Settings and finished runs are kept per account; game pictures never leave the phone.
+
+Install on the server: point the domain's A record at it, unpack `server/` and run `sudo ./install.sh`. Then save the
+`UPLOAD_KEY` from `server/.env` as the GitHub Actions secret `SERVER_UPLOAD_KEY`.
 
 ## Spending rules
 

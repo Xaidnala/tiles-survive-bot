@@ -1,0 +1,5 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Tiles Bot admin</title><link rel="stylesheet" href="/style.css"></head><body><main>
+<form id="login" class="card" hidden><h1>Admin</h1><label>Name<input id="name" autocomplete="username" autocapitalize="none" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><p id="loginError" class="error" role="alert"></p><button class="main">Log in</button></form>
+<div id="panel" hidden><div class="top"><h1>People</h1><button id="logout">Log out</button></div><p id="app" class="soft"></p><p id="message" role="status"></p>
+<section id="waiting"><h2>Waiting for you</h2><div class="card" id="pendingList"></div></section><h2>Everyone else</h2><div class="card" id="userList"></div></div>
+</main><script src="/admin.js"></script></body></html>

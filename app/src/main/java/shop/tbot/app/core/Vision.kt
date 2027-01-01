@@ -1,4 +1,4 @@
-package online.dtrade.tilesbot.core
+package shop.tbot.app.core
 
 import kotlin.math.abs
 

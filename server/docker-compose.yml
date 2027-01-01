@@ -1,0 +1,17 @@
+services:
+  tbot:
+    build: .
+    container_name: tbot
+    restart: unless-stopped
+    environment:
+      UPLOAD_KEY: ${UPLOAD_KEY:?run install.sh first}
+    # only this machine can reach the port; Caddy gives it HTTPS
+    ports: ["127.0.0.1:3090:3090"]
+    volumes: ["data:/data"]
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

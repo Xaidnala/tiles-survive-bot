@@ -1,4 +1,4 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -8,7 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.PowerManager
 import android.view.Display
-import online.dtrade.tilesbot.core.Layout
+import shop.tbot.app.core.Layout
 import android.view.accessibility.AccessibilityEvent
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors

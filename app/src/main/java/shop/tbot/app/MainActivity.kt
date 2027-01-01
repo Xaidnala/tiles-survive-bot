@@ -1,4 +1,4 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -32,8 +32,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Switch
 import android.widget.Toast
-import online.dtrade.tilesbot.core.Bot
-import online.dtrade.tilesbot.core.TaskState
+import shop.tbot.app.core.Bot
+import shop.tbot.app.core.TaskState
 
 @SuppressLint("SetTextI18n", "UseSwitchCompatOrMaterialCode", "BatteryLife")
 class MainActivity : Activity() {
@@ -53,6 +53,9 @@ class MainActivity : Activity() {
 
     private lateinit var pill: View
     private lateinit var detailHost: FrameLayout
+    private lateinit var loginHost: FrameLayout
+    private lateinit var menuBar: View
+    private lateinit var accountName: TextView
     private lateinit var status: TextView
     private lateinit var detail: TextView
     private lateinit var board: TileBoard
@@ -91,13 +94,21 @@ class MainActivity : Activity() {
         root.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.setOnApplyWindowInsetsListener { _, insets ->
             val s = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            frame.setPadding(s.left, s.top, s.right, 0)
+            val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
+            frame.setPadding(s.left, s.top, s.right, if (menuBar.visibility == View.GONE) maxOf(s.bottom, keyboard) else 0)
             bar.setPadding(s.left, 0, s.right, s.bottom)
             WindowInsets.CONSUMED
         }
+        loginHost = FrameLayout(this)
+        frame.addView(loginHost, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        loginHost.setBackgroundColor(ui.color(R.color.ground))
+        loginHost.isClickable = true // nothing behind it can be tapped
+        menuBar = bar
         setContentView(root)
+        Account.watch(this)
         show(b?.getInt("tab") ?: 0, false)
         b?.getString("task")?.let { key -> groups.flatMap { it.second }.firstOrNull { it.key == key }?.let { openTask(it, false) } }
+        if (Account.signedIn(this)) hideLogin() else showLogin()
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
@@ -422,6 +433,17 @@ class MainActivity : Activity() {
         pick(ui.card(box, 8), "Repeat", hours.map { if (it == 0) "Run once" else "Every $it hours" },
             { hours.indexOf(prefs.getInt("hours", 0)) }) { prefs.edit().putInt("hours", hours[it]).apply() }
 
+        ui.heading(box, "Account")
+        val acc = ui.card(box, 8)
+        acc.setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(20))
+        accountName = ui.text("", 16f); acc.addView(accountName)
+        fun add(label: String, go: () -> Unit) = acc.addView(ui.button(label, false, go),
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(12) })
+        if (Account.isAdmin(this)) add("Manage people") { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Account.SERVER + "/admin"))) }
+        add("Change password") { changePassword() }
+        add("Log out") { if (stopFirst()) return@add; work({ Account.logOut(this) }) { showLogin() } }
+        add("Delete account") { deleteAccount() }
+
         ui.heading(box, "App")
         val a = ui.card(box, 8)
         a.setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(20))
@@ -438,6 +460,7 @@ class MainActivity : Activity() {
         c.addView(ui.text(ui.twoLines("Something went wrong?", "The report has this log and a picture of every tap. The pictures show your game screen."), 16f))
         c.addView(ui.button("Share problem report", false) { shareReport() },
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(12) })
+        ui.card(box).addView(ui.choice("Runs on all your phones", "") { showRuns() })
         log = ui.text("", 14f).apply {
             setTextIsSelectable(true); setLineSpacing(0f, 1.25f); fontFeatureSettings = "tnum"
             setPadding(ui.dp(4), ui.dp(20), ui.dp(4), 0)
@@ -464,7 +487,7 @@ class MainActivity : Activity() {
     private fun background(work: () -> Unit) = Thread {
         try { work() } catch (e: Exception) {
             say(e.message ?: "Update failed")
-            runOnUiThread { update.isEnabled = true; if (e is Updater.NeedsToken) askToken() }
+            runOnUiThread { update.isEnabled = true; if (!Account.signedIn(this)) showLogin() }
         }
     }.start()
 
@@ -503,22 +526,132 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun askToken() {
-        val field = EditText(this).apply {
-            hint = "GitHub token"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Private repo")
-            .setMessage("GitHub only shows updates of a private repo with a token. Create a fine-grained token for " +
-                "tiles-survive-bot with Contents: Read-only and paste it here. It stays on this phone. " +
-                "If you make the repo public, no token is needed.")
-            .setView(field)
-            .setPositiveButton("Save") { _, _ ->
-                prefs.edit().putString("token", field.text.toString().trim()).apply()
-                say("Checking..."); check()
+    // ---------- account ----------
+
+    /** Does the work off the main thread, then [done], or shows what went wrong in [error] or a short message. */
+    private fun work(job: () -> Unit, error: ((Exception) -> Unit)? = null, done: () -> Unit) {
+        Thread {
+            try { job(); runOnUiThread { if (!isDestroyed) done() } } catch (e: Exception) {
+                val shown = if (e is java.io.IOException) e else Exception("Something went wrong, try again")
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    error?.invoke(shown) ?: Toast.makeText(this, shown.message, Toast.LENGTH_LONG).show()
+                }
             }
-            .setNegativeButton("Cancel", null).show()
+        }.start()
+    }
+
+    private fun stopFirst(): Boolean {
+        if (BotService.active) Toast.makeText(this, "Stop the current run first", Toast.LENGTH_SHORT).show()
+        return BotService.active
+    }
+
+    private fun hideLogin() {
+        loginHost.visibility = View.GONE; loginHost.removeAllViews()
+        menuBar.visibility = View.VISIBLE
+        accountName.text = ui.twoLines(Account.name(this), "Your task settings are the same on every phone you log in to")
+        window.decorView.requestApplyInsets()
+    }
+
+    private fun showLogin(signUp: Boolean = false, name: String = "", message: String = "", good: Boolean = false) {
+        val box = ui.column().apply { setPadding(ui.dp(16), ui.dp(48), ui.dp(16), ui.dp(32)) }
+        box.addView(ui.text("Tiles Bot", 28f, strong = true).apply { isAccessibilityHeading = true; setPadding(ui.dp(4), 0, 0, 0) })
+        box.addView(ui.text(if (signUp) "Make an account. You can log in as soon as it has been approved." else "Log in to use your settings on this phone.",
+            16f, R.color.ink_soft).apply { setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(4)); setLineSpacing(0f, 1.15f) })
+        val card = ui.card(box)
+        card.setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(20))
+        val user = ui.field(card, "Name", if (signUp) View.AUTOFILL_HINT_USERNAME else View.AUTOFILL_HINT_USERNAME, false).apply { setText(name) }
+        val pass = ui.field(card, if (signUp) "Password, at least 8 characters" else "Password", View.AUTOFILL_HINT_PASSWORD, true)
+        val again = if (signUp) ui.field(card, "Same password again", View.AUTOFILL_HINT_PASSWORD, true) else null
+        val note = ui.text(message, 14f, if (good) R.color.leaf else R.color.ember).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE; setPadding(0, ui.dp(12), 0, 0)
+            visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+        }
+        card.addView(note)
+        fun say(s: String) { note.text = s; note.setTextColor(ui.color(R.color.ember)); note.visibility = View.VISIBLE }
+        lateinit var go: Button
+        go = ui.button(if (signUp) "Sign up" else "Log in", true) {
+            val n = user.text.toString().trim(); val p = pass.text.toString()
+            when {
+                n.isEmpty() || p.isEmpty() -> say("Fill in your name and password")
+                signUp && p.length < 8 -> say("Use at least 8 characters for the password")
+                again != null && again.text.toString() != p -> say("The two passwords are not the same")
+                else -> {
+                    go.isEnabled = false; go.text = if (signUp) "Signing up..." else "Logging in..."
+                    fun failed(e: Exception) { go.isEnabled = true; go.text = if (signUp) "Sign up" else "Log in"; say(e.message.orEmpty()) }
+                    if (signUp) work({ Account.signUp(this, n, p) }, ::failed) {
+                        showLogin(false, n, "Signed up. Log in here after your account has been approved.", true)
+                    } else work({ Account.logIn(this, n, p); try { Account.sync(this) } catch (e: java.io.IOException) { /* next time */ } }, ::failed) { recreate() }
+                }
+            }
+        }
+        card.addView(go, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(20) })
+        box.addView(ui.button(if (signUp) "I have an account" else "Make an account", false) { showLogin(!signUp, user.text.toString()) },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(12) })
+        if (signUp) box.addView(ui.text("Most games don't allow automation. An account that uses a bot can be banned. Never use your game password here.",
+            14f, R.color.ink_soft).apply { setPadding(ui.dp(4), ui.dp(20), ui.dp(4), 0); setLineSpacing(0f, 1.15f) })
+        loginHost.removeAllViews()
+        loginHost.addView(pageOf(box), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        loginHost.visibility = View.VISIBLE
+        menuBar.visibility = View.GONE
+        window.decorView.requestApplyInsets()
+    }
+
+    /** A dialog with password fields that stays open when the server says no. */
+    private fun passwordDialog(title: String, text: String, labels: List<String>, button: String, job: (List<String>) -> Unit, done: () -> Unit) {
+        val box = ui.column().apply { setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0) }
+        if (text.isNotEmpty()) box.addView(ui.text(text, 14f, R.color.ink_soft))
+        val fields = labels.map { ui.field(box, it, View.AUTOFILL_HINT_PASSWORD, true) }
+        val note = ui.text("", 14f, R.color.ember).apply { setPadding(0, ui.dp(8), 0, 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        box.addView(note)
+        val d = AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(button, null).setNegativeButton("Cancel", null).show()
+        val ok = d.getButton(AlertDialog.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            ok.isEnabled = false
+            work({ job(fields.map { it.text.toString() }) }, { ok.isEnabled = true; note.text = it.message }) { d.dismiss(); done() }
+        }
+    }
+
+    private fun changePassword() = passwordDialog("Change password", "Your other phones will be logged out.",
+        listOf("Current password", "New password, at least 8 characters"), "Change", { Account.changePassword(this, it[0], it[1]) }) {
+        Toast.makeText(this, "Password changed", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun deleteAccount() {
+        if (stopFirst()) return
+        passwordDialog("Delete account?", "This removes your account, saved settings and runs from the server. It cannot be undone.",
+            listOf("Password"), "Delete", { Account.delete(this, it[0]) }) { showLogin() }
+    }
+
+    private fun showRuns() {
+        val wait = Toast.makeText(this, "Loading runs", Toast.LENGTH_SHORT).apply { show() }
+        var runs = listOf<Account.Run>()
+        work({ runs = Account.runs(this) }) {
+            wait.cancel()
+            val day = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.US)
+            val lines = runs.map { r ->
+                ui.twoLines(day.format(java.util.Date(r.started)) + "  " + r.device,
+                    "${r.items.count { it.state == TaskState.DONE }} of ${r.items.size} done" +
+                        r.items.filter { it.state == TaskState.SKIPPED }.let { s -> if (s.isEmpty()) "" else ", skipped " + s.joinToString(", ") { RunState.title(it.key) } })
+            }
+            val b = AlertDialog.Builder(this).setTitle("Runs on all your phones").setPositiveButton("Close", null)
+            if (lines.isEmpty()) b.setMessage("No runs yet. Finished runs from every phone appear here.")
+            else b.setItems(lines.toTypedArray(), null)
+            b.show()
+        }
+    }
+
+    /** Settings from another phone, and a check that this account may still be used. */
+    private fun syncAccount() {
+        if (!Account.signedIn(this)) return
+        var changed = false
+        work({ changed = Account.sync(this) }, { e ->
+            if (e is Account.Refused && !BotService.active) {
+                if (e.code == 401) showLogin(message = e.message.orEmpty())
+                else if (e.kind == "blocked") showLogin(message = "This account is blocked")
+            } // without internet everything keeps working
+        }) { if (changed && !BotService.active) recreate() }
     }
 
     private fun shareReport() = background {
@@ -530,6 +663,6 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onResume() { super.onResume(); handler.post(refresh) }
-    override fun onPause() { handler.removeCallbacks(refresh); super.onPause() }
+    override fun onResume() { super.onResume(); handler.post(refresh); syncAccount() }
+    override fun onPause() { handler.removeCallbacks(refresh); syncAccount(); super.onPause() }
 }

@@ -1,4 +1,4 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,13 +9,13 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import online.dtrade.tilesbot.core.BotStop
-import online.dtrade.tilesbot.core.Icon
-import online.dtrade.tilesbot.core.Phone
-import online.dtrade.tilesbot.core.Screen
-import online.dtrade.tilesbot.core.TaskState
-import online.dtrade.tilesbot.core.Word
-import online.dtrade.tilesbot.core.splitLine
+import shop.tbot.app.core.BotStop
+import shop.tbot.app.core.Icon
+import shop.tbot.app.core.Phone
+import shop.tbot.app.core.Screen
+import shop.tbot.app.core.TaskState
+import shop.tbot.app.core.Word
+import shop.tbot.app.core.splitLine
 import java.io.File
 import java.util.concurrent.TimeUnit
 

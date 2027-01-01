@@ -1,4 +1,4 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.content.Context
 import android.content.res.ColorStateList
@@ -8,6 +8,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.InputFilter
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -20,6 +22,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
@@ -145,6 +148,24 @@ class Ui(private val c: Context) {
         }, LinearLayout.LayoutParams(dp(28), dp(28)))
         contentDescription = if (place > 0) "$title, number $place" else "$title, not chosen"
         setOnClickListener { go() }
+    }
+
+    fun field(parent: LinearLayout, label: String, hint: String, secret: Boolean): EditText {
+        val f = EditText(c).apply {
+            id = View.generateViewId()
+            textSize = 16f; setTextColor(color(R.color.ink)); minHeight = dp(52); setSingleLine()
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = round(color(R.color.ground), 12).apply { setStroke(dp(1), color(R.color.ink_soft)) }
+            inputType = InputType.TYPE_CLASS_TEXT or
+                if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            typeface = Typeface.DEFAULT
+            setAutofillHints(hint)
+            filters = arrayOf(InputFilter.LengthFilter(if (secret) 128 else 24))
+        }
+        parent.addView(text(label, 14f, R.color.ink, true).apply { labelFor = f.id },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12); bottomMargin = dp(6) })
+        parent.addView(f, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        return f
     }
 
     /** A setting that opens a list. The chevron and the value show that it can be tapped. */

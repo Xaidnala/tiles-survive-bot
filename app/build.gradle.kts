@@ -4,10 +4,10 @@ plugins {
 }
 
 android {
-    namespace = "online.dtrade.tilesbot"
+    namespace = "shop.tbot.app"
     compileSdk = 35
     defaultConfig {
-        applicationId = "online.dtrade.tilesbot"
+        applicationId = "shop.tbot.app"
         minSdk = 30
         targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()

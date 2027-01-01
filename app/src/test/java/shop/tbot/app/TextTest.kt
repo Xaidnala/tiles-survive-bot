@@ -1,8 +1,8 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
-import online.dtrade.tilesbot.core.Word
-import online.dtrade.tilesbot.core.almost
-import online.dtrade.tilesbot.core.splitLine
+import shop.tbot.app.core.Word
+import shop.tbot.app.core.almost
+import shop.tbot.app.core.splitLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,4 +1,4 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.content.Context
 import android.graphics.Canvas
@@ -6,7 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
-import online.dtrade.tilesbot.core.TaskState
+import shop.tbot.app.core.TaskState
 import kotlin.math.min
 
 /** The run as a patch of game map: one tile per task, in running order. */

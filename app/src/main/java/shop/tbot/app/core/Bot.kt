@@ -1,8 +1,8 @@
-package online.dtrade.tilesbot.core
+package shop.tbot.app.core
 
-import online.dtrade.tilesbot.core.Vision.find
-import online.dtrade.tilesbot.core.Vision.greenButton
-import online.dtrade.tilesbot.core.Vision.has
+import shop.tbot.app.core.Vision.find
+import shop.tbot.app.core.Vision.greenButton
+import shop.tbot.app.core.Vision.has
 import kotlin.math.abs
 
 enum class TaskState { WAITING, RUNNING, DONE, SKIPPED }

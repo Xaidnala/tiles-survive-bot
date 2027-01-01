@@ -1,11 +1,11 @@
-package online.dtrade.tilesbot
+package shop.tbot.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
-import online.dtrade.tilesbot.core.Bot
-import online.dtrade.tilesbot.core.TaskState
+import shop.tbot.app.core.Bot
+import shop.tbot.app.core.TaskState
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,9 +22,32 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
 class ScreensTest {
+    private fun account(c: android.content.Context) = c.getSharedPreferences("account", android.content.Context.MODE_PRIVATE)
+
+    private fun save(root: View, name: String) {
+        val b = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(b))
+        File("build/screens").mkdirs()
+        File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        checkTouchSizes(root)
+    }
+
+    @Test fun login() {
+        RuntimeEnvironment.setQualifiers("w392dp-h873dp-night-xhdpi")
+        account(RuntimeEnvironment.getApplication()).edit().clear().commit()
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        ShadowLooper.idleMainLooper()
+        save(a.window.decorView, "login")
+        val v = ArrayList<View>()
+        a.window.decorView.findViewsWithText(v, "Make an account", View.FIND_VIEWS_WITH_TEXT)
+        v.first().performClick(); ShadowLooper.idleMainLooper()
+        save(a.window.decorView, "signup")
+    }
+
     private fun shoot(name: String, qualifiers: String, font: Float = 1f) {
         RuntimeEnvironment.setQualifiers(qualifiers)
         RuntimeEnvironment.setFontScale(font)
+        account(RuntimeEnvironment.getApplication()).edit().putString("token", "test").putString("name", "zaid").putString("role", "admin").commit()
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         ShadowLooper.idleMainLooper()
         val root = a.window.decorView
