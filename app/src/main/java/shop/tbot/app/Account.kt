@@ -13,7 +13,7 @@ import java.util.UUID
 
 /** Talks to the account server. Everything that uses the network must run off the main thread. */
 object Account {
-    const val SERVER = "https://t-bot.shop"
+    @androidx.annotation.VisibleForTesting var SERVER = "https://t-bot.shop"
 
     /** The server answered, but said no. */
     class Refused(val code: Int, val kind: String, msg: String) : IOException(msg)

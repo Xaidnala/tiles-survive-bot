@@ -38,4 +38,4 @@ fi
 
 echo
 echo "Admin page:  https://$DOMAIN/admin"
-echo "GitHub secret SERVER_UPLOAD_KEY: run   grep UPLOAD_KEY $(pwd)/.env"
+echo "To see the upload key for GitHub:  cut -d= -f2 $(pwd)/.env"
