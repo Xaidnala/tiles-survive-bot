@@ -51,6 +51,7 @@ class ScreensTest {
 
     private fun sampleRun() {
         TouchService.pretendReady = true
+        BotService.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("shop", false).apply()
         RunState.begin(Bot.TASKS.map { it.first })
         for ((i, t) in Bot.TASKS.withIndex()) RunState.set(t.first, when (i) {
             2, 6 -> TaskState.SKIPPED; in 0..8 -> TaskState.DONE; 9 -> TaskState.RUNNING; else -> TaskState.WAITING

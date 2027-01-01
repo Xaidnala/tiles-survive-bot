@@ -3,8 +3,11 @@ package online.dtrade.tilesbot
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -87,12 +90,19 @@ class Ui(private val c: Context) {
         return t
     }
 
+    private fun pill(id: Int, w: Int, h: Int) = round(color(id), h / 2).apply { setSize(dp(w), dp(h)) }
+    private fun knob(id: Int) = InsetDrawable(pill(id, 24, 24), dp(4))
+    private fun onOff(on: Drawable, off: Drawable) = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_checked), on); addState(intArrayOf(), off)
+    }
+
     fun toggle(title: String, sub: String, on: Boolean, change: (Boolean) -> Unit) = Switch(c).apply {
         text = twoLines(title, sub); textSize = 16f; setTextColor(color(R.color.ink))
         setLineSpacing(0f, 1.1f)
         minHeight = dp(64); setPadding(0, dp(10), 0, dp(10)); switchPadding = dp(16)
-        thumbTintList = c.getColorStateList(R.color.switch_thumb)
-        trackTintList = c.getColorStateList(R.color.switch_track)
+        trackDrawable = onOff(pill(R.color.leaf, 52, 32), pill(R.color.tile_wait, 52, 32))
+        thumbDrawable = onOff(knob(R.color.on_leaf), knob(R.color.ink_soft))
+        background = RippleDrawable(ColorStateList.valueOf(0x33888888), null, round(-1, 12))
         isChecked = on
         setOnCheckedChangeListener { _, v -> change(v) }
     }

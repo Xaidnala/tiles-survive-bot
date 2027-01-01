@@ -210,7 +210,8 @@ class MainActivity : Activity() {
         detail.text = when {
             active && BotService.status == "Playing" -> "$done of ${run.size} tasks done" + if (skipped > 0) ", $skipped skipped" else ""
             !ready && !active -> "Switch on Tiles Bot control so it can see the game and tap."
-            else -> (if (on == 1) "1 task" else "$on tasks") + if (hours == 0) ", runs once" else ", every $hours hours"
+            else -> ((if (on == 1) "1 task" else "$on tasks") + if (hours == 0) ", runs once" else ", every $hours hours") +
+                if (run.isEmpty()) "" else "\nTiles show the last run: $done of ${run.size} done"
         }
         board.show(run.map { it.state }.ifEmpty { List(on) { TaskState.WAITING } })
         main.text = if (active) "Stop" else if (!ready) "Turn on screen control" else "Start"
@@ -230,7 +231,7 @@ class MainActivity : Activity() {
             TaskState.RUNNING -> "Playing" to R.color.leaf
             TaskState.WAITING -> "Waiting" to R.color.ink_soft
         }
-        addView(ui.text(ui.twoLines(RunState.title(r.key), r.note), 16f).apply { setLineSpacing(0f, 1.1f) },
+        addView(ui.text(ui.twoLines(RunState.title(r.key), r.note.replaceFirstChar(Char::uppercase)), 16f).apply { setLineSpacing(0f, 1.1f) },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addView(ui.text(word, 14f, c, true), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = ui.dp(16); topMargin = ui.dp(2) })
     }

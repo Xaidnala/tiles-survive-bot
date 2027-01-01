@@ -16,6 +16,12 @@ daily and growth tasks. Each can be switched off. It reads the screen on the pho
 With "Only on alliance duel days that count Intel missions" (Settings) the bot first opens the duel page and looks for
 "Complete 1 Intel Mission" in today's task list. If it is not there, Intel is skipped and the stamina is kept.
 
+## Interface
+
+Plain Android views. `Ui.kt` holds the building blocks (spacing, cards, buttons, switches, motion), colours are in
+`values/colors.xml` and `values-night/colors.xml`, and `TileBoard.kt` draws the run as map tiles. `ScreensTest` opens
+every page in light, dark and large text and fails when something is smaller than 48dp to tap.
+
 ## Updates and problems
 
 - **Check for updates** installs the newest release of this repo. While the repo is private the app asks once for a
