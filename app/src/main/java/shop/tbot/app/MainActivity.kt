@@ -560,7 +560,7 @@ class MainActivity : Activity() {
             16f, R.color.ink_soft).apply { setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(4)); setLineSpacing(0f, 1.15f) })
         val card = ui.card(box)
         card.setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(20))
-        val user = ui.field(card, "Name", if (signUp) View.AUTOFILL_HINT_USERNAME else View.AUTOFILL_HINT_USERNAME, false).apply { setText(name) }
+        val user = ui.field(card, "Name", View.AUTOFILL_HINT_USERNAME, false).apply { setText(name) }
         val pass = ui.field(card, if (signUp) "Password, at least 8 characters" else "Password", View.AUTOFILL_HINT_PASSWORD, true)
         val again = if (signUp) ui.field(card, "Same password again", View.AUTOFILL_HINT_PASSWORD, true) else null
         val note = ui.text(message, 14f, if (good) R.color.leaf else R.color.ember).apply {

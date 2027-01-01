@@ -153,7 +153,7 @@ class Ui(private val c: Context) {
     fun field(parent: LinearLayout, label: String, hint: String, secret: Boolean): EditText {
         val f = EditText(c).apply {
             id = View.generateViewId()
-            textSize = 16f; setTextColor(color(R.color.ink)); minHeight = dp(52); setSingleLine()
+            textSize = 16f; setTextColor(color(R.color.ink)); setSingleLine(); minimumHeight = dp(52) // setSingleLine clears minHeight
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = round(color(R.color.ground), 12).apply { setStroke(dp(1), color(R.color.ink_soft)) }
             inputType = InputType.TYPE_CLASS_TEXT or
