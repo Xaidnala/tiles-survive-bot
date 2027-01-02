@@ -30,7 +30,8 @@ every page in light, dark and large text and fails when something is smaller tha
 ## Task pages
 
 Tap a task for its own page: what it does, its options, and **Run only this now**. Research, Troop training and
-Building use resources and start switched off. For Research you choose sections in order of priority.
+Building use resources and start switched off. For Research you choose sections in order of priority. For Building you
+choose buildings (the Power Plant at first); the bot reads their requirements in the game and upgrades those first.
 
 ## Accounts and server
 
