@@ -41,6 +41,8 @@ data class Settings(
     val maxDonations: Int = 25,
     val barracks: Set<Int> = setOf(1, 2, 3),
     val maxBuilds: Int = 2,
+    /** Buildings to upgrade in order of priority, with everything they require. Empty means what the game suggests. */
+    val buildings: List<String> = listOf("Power Plant"),
     val seasonSlot: Boolean = true,
     /** Research sections in order of priority. Empty means any unfinished one. */
     val sections: List<String> = emptyList(),
@@ -69,6 +71,13 @@ class Bot(private val p: Phone, private val cfg: Settings) {
         val SECTIONS = listOf("Development", "Economic", "Heroes", "Troops", "Intel Post", "Alliance Duel",
             "Special Forces", "Infected Conquest", "Doomsday Express", "Stalwart Power", "Rover Power",
             "Aeronaut Power", "Might of the Ocean")
+        /** Buildings that can be chosen, most important first. What they require is found in the game. */
+        val BUILDINGS = listOf("Power Plant", "Barracks 1", "Barracks 2", "Barracks 3", "Lab 1", "Lab 2", "Hospital",
+            "Garrison", "Hero Academy", "Comms Outpost", "Artifact Workshop", "Nuclear Fuel Factory", "Greenhouse",
+            "Lumberyard", "Smelter", "Coal Mine", "Warbringer", "Golden Aegis", "Cockpit",
+            "Water Purifier -1", "Water Purifier -2", "Oil Refinery -1", "Oil Refinery -2")
+        private val MILITARY = listOf("Barracks", "Lab", "Hospital", "Garrison", "Comms", "Warbringer", "Golden", "Guardian",
+            "Intel", "Enlistment", "Monitoring", "Behemoth", "Heliport", "Command")
         private val TIME = Regex("\\d\\d:\\d\\d:\\d\\d")
         /** Stock levels that count as "full" when choosing what to gather. */
         val TARGET = mapOf("WOOD" to 200e6, "FOOD" to 200e6, "METAL" to 50e6, "GAS" to 20e6)
@@ -190,6 +199,9 @@ class Bot(private val p: Phone, private val cfg: Settings) {
             ?.let { tap(it.first, it.second); return true }
         p.icon("close").find(s, s.width / 2, 0, s.width, s.height * 65 / 100)
             ?.let { tap(it.first, it.second); return true }
+        // these have no close button and ignore the back button; a tap on the map closes them
+        if (has(s, "Supply Area") || has(s, "Requirements") || has(s, "Original:")) { tap(70, 190); return true }
+        if (hammerTabs(s).isNotEmpty()) { tap(60, s.height / 2 + 5); return true }
         return false
     }
 
@@ -496,21 +508,171 @@ class Bot(private val p: Phone, private val cfg: Settings) {
     }
 
     fun build() {
+        if (cfg.buildings.isEmpty()) { suggested(); return }
+        built = 0; tried.clear()
+        for (goal in cfg.buildings) if (!raise(goal, null)) break
+    }
+
+    private var built = 0
+    private val tried = ArrayList<String>()
+
+    private fun idleBuilder(s: Screen) = s.words.filter { it.key.startsWith(canon("Idle")) }.filter { w ->
+        cfg.seasonSlot || s.words.none { has(it, "Season") && w.cy - it.cy in 20..65 }
+    }.minByOrNull { it.cy }
+
+    /**
+     * Upgrades a building, or first the buildings it requires. Returns false when building is over for this run:
+     * no free builder, enough started, or resources are short and must be saved for this one.
+     */
+    private fun raise(name: String, reason: String?): Boolean {
+        if (tried.any { sameBuilding(it, name) }) return true
+        tried.add(name)
+        if (built >= cfg.maxBuilds) return false
+        val s = openList("build", "Construction")
+        val running = s.words.filter { w -> s.words.any { it.cy - w.cy in 20..65 && TIME.containsMatchIn(it.text) } }
+            .any { sameBuilding(name, withoutLevel(it.text)) }
+        val idle = idleBuilder(s)
+        home(6)
+        if (running) { p.log("$name is already being upgraded"); return true }
+        if (idle == null) { if (built == 0) p.log("All builders are busy"); return false }
+
+        if (!(if (sameBuilding("Power Plant", name)) openPowerPlant() else openBuilding(name))) {
+            p.log("Could not open $name" + if (reason != null) ", which $reason needs" else ""); p.saveShot("build"); home(8)
+            return true
+        }
+        val missing = requirements()
+        if (missing.isEmpty()) {
+            val go = greenButton(look(), "Upgrade", exact = true)
+            if (go != null) tap(go, 3000)
+            if (go == null || has(look(), "Requirements") || has(look(), "Original")) {
+                p.log("The game did not start the upgrade of $name"); p.saveShot("build"); home(8); return true
+            }
+            built++
+            p.log("Upgrading $name" + if (reason != null) ", needed for $reason" else "")
+            if (!home(8)) throw TaskFail("could not get back to the settlement")
+            return built < cfg.maxBuilds
+        }
+        if (!home(8)) throw TaskFail("could not get back to the settlement")
+        if (missing.any { Vision.same(it.replace(" ", "").let(::canon), canon("Queue Full")) }) { p.log("All builders are busy"); return false }
+        val buildings = missing.filter { withoutLevel(it) != it }
+        if (buildings.isEmpty()) {
+            p.log("$name needs more resources: " + missing.joinToString(", ") { it.replace("/", " of ") })
+            return false
+        }
+        p.log("$name first needs " + buildings.joinToString(" and "))
+        for (b in buildings) if (!raise(withoutLevel(b), name)) return false
+        return true
+    }
+
+    /** What the open upgrade page still asks for. The game lists missing things first, each with a blue button. */
+    private fun requirements(): List<String> {
+        val found = LinkedHashMap<String, String>()
+        for (i in 1..3) {
+            val s = look()
+            val end = (find(s, "Original", minY = s.height / 2) ?: greenButton(s, "Upgrade", exact = true))?.t ?: break
+            for (w in s.words) {
+                if (w.cy !in s.height / 2 - 210..end - 12 || w.l > s.width / 2 || !Vision.isMissing(s, w.cy)) continue
+                // stock amounts keep counting while the list is read, so their decimals do not matter
+                found.putIfAbsent(w.text.substringBefore('/').substringBefore('.') + "/" + w.text.substringAfter('/'), w.text)
+            }
+            if (i < 3) { p.swipe(s.width / 2 - 30, end - 50, s.width / 2 - 30, end - 270, 900); p.sleep(1000) }
+        }
+        return found.values.toList()
+    }
+
+    /** The map is always centred on the Power Plant after coming back from the Wilderness. */
+    private fun openPowerPlant(): Boolean {
+        wild(); town(); p.sleep(2000)
+        for ((dx, dy) in listOf(12 to -80, 40 to -110, 12 to -30, -20 to -60)) {
+            if (!isHome(look())) return false
+            tap(look().width / 2 + dx, look().height / 2 + dy, 2800)
+            val s = look()
+            if (isHome(s)) continue
+            val up = s.words.firstOrNull { it.key == canon("Upgrade") }
+            if (!has(s, "Power Plant") || up == null) { home(6); continue }
+            if (has(s, "Supply Area")) tap(up, 3000) else tap(up.cx, up.cy - 57, 3000)
+            return upgradePage()
+        }
+        return false
+    }
+
+    private fun upgradePage(): Boolean {
+        repeat(3) { if (has(look(), "Requirements")) return true; p.sleep(1200) }
+        return false
+    }
+
+    /** Finds a building through the hammer menu. Only cards of finished buildings are touched: others would be placed. */
+    private fun openBuilding(name: String): Boolean {
+        town()
+        val h = look()
+        tapIcon("construct", h.width - 130..h.width, h.height / 2..h.height * 78 / 100)
+        expect("Military")
+        val tabs = listOf("Military", "Economic").let { l -> if (MILITARY.any { name.startsWith(it, true) }) l else l.reversed() }
+        for ((i, tab) in tabs.withIndex()) {
+            // changing the tab also takes the cards back to the start
+            menuTab(tabs[1 - i])?.let { tap(it, 1200) }
+            tap(menuTab(tab) ?: return false, 1500)
+            var before = emptyList<String>()
+            for (n in 1..14) {
+                val s = look()
+                val side = hammerTabs(s)["Economic"] ?: return false
+                val top = side.cy
+                val cards = cards(s, side)
+                val at = cards.firstOrNull { sameBuilding(name, it.text) }
+                if (at != null) {
+                    if (s.words.none { has(it, "limit") && abs(it.cx - at.cx) < 60 && it.cy > top + 100 }) { p.log("$name is not built yet"); return false }
+                    tap(at.cx, top + 50, 3500)
+                    val b = look()
+                    val up = roundButton(b, "Upgrade") ?: return false
+                    tap(up.cx, up.cy - 57, 3000)
+                    return upgradePage()
+                }
+                val names = cards.map { it.key }
+                if (names == before) break
+                before = names
+                p.swipe(s.width - 70, top + 60, s.width - 470, top + 60, 900); p.sleep(1000)
+            }
+        }
+        return false
+    }
+
+    private fun menuTab(name: String) = hammerTabs(look())[name]
+
+    /** The tabs at the left of the hammer menu: two labels right above each other. */
+    private fun hammerTabs(s: Screen): Map<String, Word> {
+        val e = s.words.firstOrNull { it.key == canon("Economic") && it.cy > s.height / 2 } ?: return emptyMap()
+        val m = s.words.firstOrNull { it.key == canon("Military") && abs(it.cx - e.cx) < 20 && it.cy - e.cy in 50..120 } ?: return emptyMap()
+        return mapOf("Economic" to e, "Military" to m)
+    }
+
+    /** Names on the cards of the hammer menu. Long names have two lines. Cards cut off at the edge are left out. */
+    private fun cards(s: Screen, side: Word): List<Word> {
+        val out = ArrayList<Word>()
+        for (w in s.words.filter { it.cy in side.cy - 62..side.cy - 12 && it.cx > side.cx + 57 }.sortedBy { it.cy }) {
+            val i = out.indexOfFirst { abs(it.cx - w.cx) < 60 }
+            if (i < 0) out.add(w)
+            else out[i] = out[i].let { Word(it.text + " " + w.text, minOf(it.l, w.l), it.t, maxOf(it.r, w.r), w.b) }
+        }
+        return out.filter { it.cx in side.cx + 130..s.width - 80 }.sortedBy { it.cx }
+    }
+
+    /** Takes the buildings the game itself suggests. */
+    private fun suggested() {
         var started = 0
         for (i in 1..cfg.maxBuilds) {
             val s = openList("build", "Construction")
-            val idle = s.words.filter { it.key.startsWith(canon("Idle")) }.filter { w ->
-                cfg.seasonSlot || s.words.none { has(it, "Season") && w.cy - it.cy in 20..65 }
-            }.minByOrNull { it.cy }
+            val idle = idleBuilder(s)
             if (idle == null) { if (started == 0) p.log("All builders are busy"); home(6); break }
             tap(s.width / 2 + 234, idle.cy - 22, 4500) // jumps to the building the game suggests
             val b = look()
             val up = roundButton(b, "Upgrade")
-            if (up == null || roundButton(b, "Speedup") != null) { home(8); throw TaskFail("the game suggested no building") }
+            if (up == null) { home(8); throw TaskFail("the game suggested no building") }
             val name = b.words.filter { up.cy - it.cy in 180..320 && it.text.length > 3 }.maxByOrNull { it.r - it.l }?.text ?: "building"
             tap(up.cx, up.cy - 57, 3000)
+            // the button stays green when something is missing
+            val missing = if (has(look(), "Requirements")) requirements() else emptyList()
             val go = greenButton(look(), "Upgrade", exact = true)
-            if (go == null) { home(8); throw TaskFail("$name needs more resources or another building first") }
+            if (go == null || missing.isNotEmpty()) { home(8); throw TaskFail("$name needs more resources or another building first") }
             tap(go, 3000)
             started++
             p.log("Upgrading $name")

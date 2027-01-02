@@ -38,6 +38,10 @@ class BotService : Service() {
         fun sections(c: Context): List<String> =
             prefs(c).getString("sections", "").orEmpty().split('|').filter { it in Bot.SECTIONS }
 
+        /** Starts with the Power Plant. An empty text means the person chose none. */
+        fun buildings(c: Context): List<String> =
+            prefs(c).getString("buildings", "Power Plant").orEmpty().split('|').filter { it in Bot.BUILDINGS }
+
         fun settings(c: Context) = prefs(c).run {
             Settings(
                 on = Bot.TASKS.map { it.first }.filter { isOn(c, it) }.toSet(),
@@ -47,7 +51,7 @@ class BotService : Service() {
                 arenaFights = getInt("arenaFights", 5), maxDonations = getInt("maxDonations", 25),
                 barracks = (1..3).filter { getBoolean("barracks$it", true) }.toSet(),
                 maxBuilds = getInt("maxBuilds", 2), seasonSlot = getBoolean("seasonSlot", true),
-                sections = sections(c)
+                sections = sections(c), buildings = buildings(c)
             )
         }
     }

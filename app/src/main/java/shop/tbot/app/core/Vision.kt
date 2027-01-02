@@ -39,6 +39,20 @@ fun splitLine(parts: List<Word>): List<Word> {
     return out
 }
 
+/** "Barracks 1 Nuclear Level 2", "Oil Refinery -1 Lv.23" or "Power Plant Lvl 32" without the level. */
+fun withoutLevel(text: String) = text.replace(Regex("\\s*\\b(nuclear\\s*level|level|lvl|lv)\\b?[\\s.]*[0-9lIO]+\\s*$", RegexOption.IGNORE_CASE), "").trim()
+
+/** The same building. The number must match, because "Barracks 1" and "Barracks 2" differ by only one letter. */
+fun sameBuilding(wanted: String, seen: String): Boolean {
+    fun split(s: String): Pair<String, String> {
+        val m = Regex("^(.*?)[\\s-]*([1-9lI|])$").find(s.trim())?.takeIf { it.groupValues[2][0].isDigit() || Regex("[\\s-][lI|]$").containsMatchIn(s.trim()) }
+            ?: return canon(s) to ""
+        return canon(m.groupValues[1]) to m.groupValues[2].replace(Regex("[lI|]"), "1")
+    }
+    val (a, n) = split(wanted); val (b, m) = split(seen)
+    return (n.isEmpty() || n == m) && Vision.same(b, a) // "Barracks" means any of them
+}
+
 interface Screen {
     val width: Int
     val height: Int
@@ -58,6 +72,16 @@ object Vision {
     fun isGreen(s: Screen, x: Int, y: Int): Boolean {
         val c = ch(s, x, y) ?: return false
         return abs(c[0] - 123) < 32 && abs(c[1] - 214) < 32 && abs(c[2] - 75) < 38
+    }
+
+    /** A blue "go and fix this" button with arrows, which the game shows next to everything an upgrade still needs. */
+    fun isMissing(s: Screen, y: Int): Boolean {
+        var n = 0
+        for (x in s.width / 2 + 208..s.width / 2 + 290 step 4) for (dy in -12..12 step 4) {
+            val c = ch(s, x, y + dy) ?: continue
+            if (abs(c[0] - 80) < 28 && abs(c[1] - 182) < 26 && abs(c[2] - 243) < 24) n++
+        }
+        return n >= 20
     }
 
     fun find(s: Screen, label: String, minY: Int = 0, maxY: Int = 9999): Word? {

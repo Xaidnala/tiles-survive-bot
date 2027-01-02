@@ -276,7 +276,7 @@ class MainActivity : Activity() {
         "Grow your settlement" to listOf(
             Task("research", "Research", "Uses resources", "Starts research in every free lab. Unlocked techs are taken from top to bottom. Gems and speedups are never used."),
             Task("train", "Troop training", "Uses resources", "Collects finished troops and starts the highest level again in every free barracks."),
-            Task("build", "Building", "Uses resources", "Upgrades the building the game suggests in every free builder slot."),
+            Task("build", "Building", "Uses resources", "Upgrades the buildings you choose. When one needs another building first, the bot reads that in the game and upgrades it first. Gems and speedups are never used."),
             Task("gather", "Gathering", "Sends your free marches", "Sends free marches to the highest level resource tiles.")),
         "Alliance" to listOf(
             Task("crates", "Crates and gifts", "Claims them all", "Claims Infected Power Crates and Alliance Gifts."),
@@ -308,7 +308,7 @@ class MainActivity : Activity() {
             "research" -> BotService.sections(this).let { if (it.isEmpty()) "Any unfinished section" else it.joinToString(", ") }
             "train" -> (1..3).filter { prefs.getBoolean("barracks$it", true) }
                 .let { if (it.isEmpty()) "No barracks chosen" else if (it.size == 3) "All barracks" else "Barracks " + it.joinToString(" and ") }
-            "build" -> n("maxBuilds", 2).let { if (it == 1) "1 building per run" else "Up to $it buildings per run" }
+            "build" -> BotService.buildings(this).let { if (it.isEmpty()) "What the game suggests" else it.joinToString(", ") + " and what they need" }
             "gather" -> kindNames[kinds.indexOf(prefs.getString("resource", "AUTO")).coerceAtLeast(0)] + ", ${n("marches", 5)} marches"
             "donate" -> "Up to ${n("maxDonations", 25)} donations"
             "arena" -> n("arenaFights", 5).let { if (it == 1) "1 free fight" else "Up to $it free fights" }
@@ -376,9 +376,14 @@ class MainActivity : Activity() {
         when (key) {
             "recruit" -> card("Draws").let { flag(it, "recruitAdvanced", "Advanced", "One free draw a day"); flag(it, "recruitStandard", "Standard", "Five free draws a day, one per run") }
             "train" -> card("Barracks").let { c -> for (n in 1..3) flag(c, "barracks$n", "Barracks $n") }
-            "build" -> card("Options").let {
-                number(it, "maxBuilds", "Buildings per run", (1..5).toList(), 2)
-                flag(it, "seasonSlot", "Use the season slot", "Season buildings are removed when the season ends")
+            "build" -> {
+                rankedCard(box, "Buildings to upgrade", "Tap buildings in the order you want. Required buildings are added by themselves. " +
+                    "If resources run short, the bot saves them for the first building. With none chosen, it takes what the game suggests.",
+                    Bot.BUILDINGS, "buildings") { BotService.buildings(this) }
+                card("Options").let {
+                    number(it, "maxBuilds", "Upgrades per run", (1..5).toList(), 2)
+                    flag(it, "seasonSlot", "Use the season slot", "Season buildings are removed when the season ends")
+                }
             }
             "gather" -> card("Options").let { c ->
                 pick(c, "Resource", kindNames, { kinds.indexOf(prefs.getString("resource", "AUTO")) }) { prefs.edit().putString("resource", kinds[it]).apply() }
@@ -390,26 +395,26 @@ class MainActivity : Activity() {
                 flag(it, "intelDuel", "Save for the right duel day", "Only when today's alliance duel gives points for it")
                 number(it, "keepStamina", "Stamina to keep", listOf(0, 20, 40, 60, 80, 100), 0) { n -> if (n == 0) "None" else "$n" }
             }
-            "research" -> sectionsCard(box)
+            "research" -> rankedCard(box, "Sections to upgrade", "Tap sections in the order you want. With none chosen, the bot takes any unfinished one. Maxed sections are skipped.",
+                Bot.SECTIONS, "sections") { BotService.sections(this) }
         }
     }
 
-    /** Sections in the order they were chosen; the number shows which one goes first. */
-    private fun sectionsCard(box: LinearLayout) {
-        ui.heading(box, "Sections to upgrade")
-        box.addView(ui.text("Tap sections in the order you want. With none chosen, the bot takes any unfinished one. Maxed sections are skipped.", 14f, R.color.ink_soft)
-            .apply { setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0); setLineSpacing(0f, 1.15f) })
+    /** Things in the order they were chosen; the number shows which one goes first. */
+    private fun rankedCard(box: LinearLayout, title: String, about: String, all: List<String>, key: String, read: () -> List<String>) {
+        ui.heading(box, title)
+        box.addView(ui.text(about, 14f, R.color.ink_soft).apply { setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0); setLineSpacing(0f, 1.15f) })
         val card = ui.card(box, 8)
         // chosen ones first; fixed while the page is open, so nothing jumps under the finger
-        val shown = BotService.sections(this).let { it + (Bot.SECTIONS - it.toSet()) }
+        val shown = read().let { it + (all - it.toSet()) }
         fun draw() {
             card.removeAllViews()
-            val chosen = BotService.sections(this)
+            val chosen = read()
             for (name in shown) {
                 val at = chosen.indexOf(name)
                 card.addView(ui.ranked(name, if (at < 0) 0 else at + 1) {
-                    val now = BotService.sections(this)
-                    prefs.edit().putString("sections", (if (name in now) now - name else now + name).joinToString("|")).apply()
+                    val now = read()
+                    prefs.edit().putString(key, (if (name in now) now - name else now + name).joinToString("|")).apply()
                     draw()
                 })
             }
